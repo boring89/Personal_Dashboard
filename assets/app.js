@@ -1,0 +1,317 @@
+(function () {
+  "use strict";
+
+  var NS = "http://www.w3.org/2000/svg";
+  var state = { data: null, range: "30" };
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---------- formatting ----------
+  function usd(v, digits) {
+    if (digits == null) digits = v >= 1000 ? 0 : 2;
+    return "$" + v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+  function compact(v) {
+    var a = Math.abs(v);
+    if (a >= 1e9) return (v / 1e9).toFixed(2) + "B";
+    if (a >= 1e6) return (v / 1e6).toFixed(1) + "M";
+    if (a >= 1e3) return (v / 1e3).toFixed(1) + "K";
+    return String(Math.round(v));
+  }
+  function modelName(id) {
+    var m = id.replace(/^claude-/, "").replace(/-(\d{8})$/, "").split("-");
+    var fam = m.shift();
+    return fam.charAt(0).toUpperCase() + fam.slice(1) + " " + m.join(".");
+  }
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
+  }
+
+  // ---------- dates (in the exporter's timezone) ----------
+  function offsetMinutes(z) { // "+0800" -> 480
+    var m = /^([+-])(\d\d)(\d\d)$/.exec(z || "+0000");
+    return (m[1] === "-" ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10));
+  }
+  function ymd(d) { return d.toISOString().slice(0, 10); }
+  function todayKey() {
+    var off = offsetMinutes(state.data.utc_offset);
+    return ymd(new Date(Date.now() + off * 60000));
+  }
+  function addDays(key, n) {
+    var d = new Date(key + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return ymd(d);
+  }
+
+  // ---------- data helpers ----------
+  var COMPONENTS = [
+    ["cost_cache_read", "Cache read"],
+    ["cost_cache_write", "Cache write"],
+    ["cost_output", "Output"],
+    ["cost_input", "Input"],
+  ];
+  function dayMap() {
+    var m = {};
+    state.data.days.forEach(function (d) { m[d.date] = d; });
+    return m;
+  }
+  function rangeDays() {
+    var map = dayMap();
+    var end = todayKey();
+    var start;
+    if (state.range === "all") start = state.data.days.length ? state.data.days[0].date : end;
+    else start = addDays(end, -(parseInt(state.range, 10) - 1));
+    var out = [];
+    for (var k = start; k <= end; k = addDays(k, 1)) out.push(map[k] || { date: k, cost: 0, requests: 0, by_model: {} });
+    return out;
+  }
+  function sum(days, field) {
+    return days.reduce(function (a, d) { return a + (d[field] || 0); }, 0);
+  }
+  function modelOrder() {
+    // Stable color per model: ordered by all-time cost, fixed for the page lifetime.
+    if (state.models) return state.models;
+    var tot = {};
+    state.data.days.forEach(function (d) {
+      for (var m in d.by_model) tot[m] = (tot[m] || 0) + d.by_model[m].cost;
+    });
+    var list = Object.keys(tot).sort(function (a, b) { return tot[b] - tot[a]; });
+    state.models = list;
+    state.colors = {};
+    list.forEach(function (m, i) { state.colors[m] = i < 7 ? "var(--series-" + (i + 1) + ")" : "var(--text-secondary)"; });
+    return list;
+  }
+
+  // ---------- tooltip ----------
+  var tip = $("tip");
+  function showTip(html, evt) {
+    tip.innerHTML = html;
+    tip.hidden = false;
+    var x = evt.clientX + 14, y = evt.clientY + 14;
+    var r = tip.getBoundingClientRect();
+    if (x + r.width > window.innerWidth - 8) x = evt.clientX - r.width - 14;
+    if (y + r.height > window.innerHeight - 8) y = evt.clientY - r.height - 14;
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  }
+  function hideTip() { tip.hidden = true; }
+
+  // ---------- bar chart ----------
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    var p = Math.pow(10, Math.floor(Math.log10(v)));
+    var n = v / p;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+  }
+
+  // series: [{key, color}], rows: [{label, sub, values:{key: v}, tip: html}]
+  function barChart(host, rows, series, opts) {
+    host.innerHTML = "";
+    var W = host.clientWidth || 600, H = opts.height || 240;
+    var m = { t: 8, r: 4, b: 24, l: 48 };
+    var iw = W - m.l - m.r, ih = H - m.t - m.b;
+    var totals = rows.map(function (r) { return series.reduce(function (a, s) { return a + (r.values[s.key] || 0); }, 0); });
+    var max = niceMax(Math.max.apply(null, totals.concat([0])));
+    if (!totals.some(function (t) { return t > 0; })) {
+      host.innerHTML = '<div class="empty">No usage in this period</div>';
+      return;
+    }
+    var svg = el("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": opts.label });
+    var y = function (v) { return m.t + ih - (v / max) * ih; };
+
+    for (var i = 0; i <= 4; i++) {
+      var v = (max / 4) * i, yy = y(v);
+      if (i > 0) el("line", { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: "gridline" }, svg);
+      var t = el("text", { x: m.l - 8, y: yy + 4, "text-anchor": "end" }, svg);
+      t.textContent = opts.fmtAxis(v);
+    }
+
+    var step = iw / rows.length;
+    var bw = Math.max(2, Math.min(28, step - 2));
+    var every = opts.every || Math.ceil(rows.length / Math.max(1, Math.floor(iw / 44)));
+    var groups = [];
+
+    rows.forEach(function (r, idx) {
+      var cx = m.l + step * idx + step / 2;
+      var g = el("g", {}, svg);
+      groups.push(g);
+      var acc = 0;
+      var visible = series.filter(function (s) { return (r.values[s.key] || 0) > 0; });
+      visible.forEach(function (s, si) {
+        var val = r.values[s.key];
+        var top = y(acc + val), bot = y(acc);
+        var h = bot - top;
+        var isTop = si === visible.length - 1;
+        // 2px surface gap between stacked segments
+        var gap = si > 0 ? 2 : 0;
+        if (h - gap <= 0) { acc += val; return; }
+        var path = roundedTop(cx - bw / 2, top, bw, h - gap, isTop ? Math.min(4, bw / 2, h - gap) : 0);
+        el("path", { d: path, fill: s.color }, g);
+        acc += val;
+      });
+      if ((rows.length - 1 - idx) % every === 0) {
+        var lt = el("text", { x: cx, y: H - 6, "text-anchor": "middle" }, svg);
+        lt.textContent = r.label;
+      }
+    });
+
+    el("line", { x1: m.l, x2: W - m.r, y1: y(0) + 0.5, y2: y(0) + 0.5, class: "baseline" }, svg);
+
+    // Hit targets wider than the marks.
+    rows.forEach(function (r, idx) {
+      var hit = el("rect", { x: m.l + step * idx, y: m.t, width: step, height: ih, class: "hit" }, svg);
+      hit.addEventListener("mousemove", function (e) {
+        groups.forEach(function (g, gi) { g.setAttribute("class", gi === idx ? "" : "dim"); });
+        showTip(r.tip, e);
+      });
+      hit.addEventListener("mouseleave", function () {
+        groups.forEach(function (g) { g.setAttribute("class", ""); });
+        hideTip();
+      });
+    });
+    host.appendChild(svg);
+  }
+
+  function roundedTop(x, y, w, h, r) {
+    if (r <= 0) return "M" + x + "," + (y + h) + "V" + y + "H" + (x + w) + "V" + (y + h) + "Z";
+    return "M" + x + "," + (y + h) +
+      "V" + (y + r) + "Q" + x + "," + y + " " + (x + r) + "," + y +
+      "H" + (x + w - r) + "Q" + (x + w) + "," + y + " " + (x + w) + "," + (y + r) +
+      "V" + (y + h) + "Z";
+  }
+
+  // ---------- render ----------
+  function render() {
+    var data = state.data;
+    var models = modelOrder();
+    var map = dayMap();
+    var today = todayKey();
+    var t = map[today] || { cost: 0, requests: 0, output: 0, cache_read: 0, cache_write: 0 };
+    var y = map[addDays(today, -1)];
+
+    $("updated").textContent = "Updated " + new Date(data.generated_at).toLocaleString("en-US", {
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+    }) + " · data in UTC" + data.utc_offset.slice(0, 3) + ":" + data.utc_offset.slice(3);
+
+    $("today-cost").textContent = usd(t.cost);
+    $("today-req").textContent = (t.requests || 0).toLocaleString("en-US");
+    $("today-out").textContent = compact(t.output || 0);
+    $("today-read").textContent = compact(t.cache_read || 0);
+    $("today-write").textContent = compact(t.cache_write || 0);
+    if (y && y.cost > 0) {
+      var diff = t.cost - y.cost;
+      $("today-delta").innerHTML = '<span class="' + (diff >= 0 ? "up" : "down") + '">' +
+        (diff >= 0 ? "▲ " : "▼ ") + usd(Math.abs(diff)) + "</span> vs yesterday (" + usd(y.cost) + ")";
+    } else {
+      $("today-delta").textContent = "";
+    }
+
+    var last7 = [];
+    for (var i = 0; i < 7; i++) last7.push(map[addDays(today, -i)] || {});
+    $("k-7").textContent = usd(sum(last7, "cost"));
+    var month = today.slice(0, 7);
+    $("k-month").textContent = usd(sum(data.days.filter(function (d) { return d.date.slice(0, 7) === month; }), "cost"));
+    $("k-all").textContent = usd(sum(data.days, "cost"));
+
+    var days = rangeDays();
+    $("k-avg").textContent = usd(sum(days, "cost") / Math.max(1, days.length));
+
+    // legend
+    var used = models.filter(function (mo) { return days.some(function (d) { return d.by_model[mo]; }); });
+    $("legend").innerHTML = used.map(function (mo) {
+      return '<span><i style="background:' + state.colors[mo] + '"></i>' + esc(modelName(mo)) + "</span>";
+    }).join("");
+
+    // daily chart
+    var series = models.map(function (mo) { return { key: mo, color: state.colors[mo] }; });
+    barChart($("daily-chart"), days.map(function (d) {
+      var vals = {};
+      for (var mo in d.by_model) vals[mo] = d.by_model[mo].cost;
+      var dt = new Date(d.date + "T00:00:00Z");
+      var rowsHtml = models.filter(function (mo) { return vals[mo]; }).map(function (mo) {
+        return '<div class="r"><span><i style="background:' + state.colors[mo] + '"></i>' + esc(modelName(mo)) +
+          "</span><span>" + usd(vals[mo]) + "</span></div>";
+      }).join("");
+      return {
+        label: dt.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }),
+        values: vals,
+        tip: "<b>" + dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }) + "</b>" +
+          rowsHtml + '<div class="r t"><span>Total</span><span>' + usd(d.cost || 0) + "</span></div>" +
+          '<div class="r"><span>Requests</span><span>' + (d.requests || 0).toLocaleString("en-US") + "</span></div>",
+      };
+    }), series, { label: "Daily cost by model", fmtAxis: function (v) { return usd(v, 0); }, height: 260 });
+
+    // hourly chart (single series)
+    var hours = (data.hourly && data.hourly[today]) || new Array(24).fill(0);
+    barChart($("hourly-chart"), hours.map(function (v, h) {
+      var lbl = (h < 10 ? "0" : "") + h + ":00";
+      return { label: h % 3 === 0 ? String(h) : "", values: { c: v }, tip: "<b>" + lbl + "</b>" + '<div class="r"><span>Cost</span><span>' + usd(v) + "</span></div>" };
+    }), [{ key: "c", color: "var(--series-1)" }], { every: 1, label: "Today's cost by hour", fmtAxis: function (v) { return usd(v, v < 10 ? 1 : 0); }, height: 200 });
+
+    // cost mix
+    var total = sum(days, "cost");
+    $("mix").innerHTML = COMPONENTS.map(function (c) {
+      var v = sum(days, c[0]);
+      var pct = total > 0 ? (v / total) * 100 : 0;
+      return '<div class="mix-row"><span class="name">' + c[1] + '</span><div class="bar"><div style="width:' +
+        pct.toFixed(1) + '%"></div></div><span class="val">' + usd(v) + " · " + pct.toFixed(0) + "%</span></div>";
+    }).join("") + '<p class="mix-note">' + compact(sum(days, "cache_read")) + " cache-read tokens vs " +
+      compact(sum(days, "input")) + " uncached input tokens in this range.</p>";
+
+    // model table
+    var rows = models.map(function (mo) {
+      var r = { requests: 0, input: 0, output: 0, cache_write: 0, cache_read: 0, cost: 0 };
+      days.forEach(function (d) {
+        var b = d.by_model[mo];
+        if (b) for (var k in r) r[k] += b[k] || 0;
+      });
+      r.model = mo;
+      return r;
+    }).filter(function (r) { return r.requests > 0; });
+    var tot = { requests: 0, input: 0, output: 0, cache_write: 0, cache_read: 0, cost: 0 };
+    rows.forEach(function (r) { for (var k in tot) tot[k] += r[k]; });
+    function cells(r) {
+      return "<td>" + r.requests.toLocaleString("en-US") + "</td><td>" + compact(r.input) + "</td><td>" + compact(r.output) +
+        "</td><td>" + compact(r.cache_write) + "</td><td>" + compact(r.cache_read) + "</td><td>" + usd(r.cost) + "</td>";
+    }
+    $("model-table").innerHTML =
+      "<thead><tr><th>Model</th><th>Requests</th><th>Input</th><th>Output</th><th>Cache write</th><th>Cache read</th><th>Cost</th></tr></thead><tbody>" +
+      rows.map(function (r) {
+        return '<tr><td><span class="sw" style="background:' + state.colors[r.model] + '"></span>' + esc(modelName(r.model)) + "</td>" + cells(r) + "</tr>";
+      }).join("") + "</tbody><tfoot><tr><td>Total</td>" + cells(tot) + "</tr></tfoot>";
+  }
+
+  // ---------- controls ----------
+  document.querySelectorAll(".seg button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll(".seg button").forEach(function (x) { x.classList.toggle("on", x === b); });
+      state.range = b.getAttribute("data-range");
+      render();
+    });
+  });
+  $("theme").addEventListener("click", function () {
+    var root = document.documentElement;
+    var cur = root.getAttribute("data-theme") ||
+      (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    var next = cur === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    localStorage.setItem("theme", next);
+  });
+  var resizeTimer;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () { if (state.data) render(); }, 150);
+  });
+
+  fetch("data/usage.json", { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(function (d) { state.data = d; render(); })
+    .catch(function () {
+      $("updated").textContent = "No data yet: run scripts/export_usage.py";
+    });
+})();

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Usage Dashboard</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script>
+    // Apply the saved theme before first paint.
+    (function () {
+      var t = localStorage.getItem("theme");
+      if (t) document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+</head>
+<body class="viz-root">
+  <header class="top">
+    <div>
+      <h1>Claude Usage</h1>
+      <p class="sub" id="updated">Loading…</p>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Range">
+        <button data-range="7">7D</button>
+        <button data-range="30" class="on">30D</button>
+        <button data-range="all">All</button>
+      </div>
+      <button id="theme" class="icon" aria-label="Toggle theme" title="Toggle theme">◐</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero card">
+      <div class="hero-main">
+        <span class="label">Today · API-equivalent cost</span>
+        <span class="hero-num" id="today-cost">–</span>
+        <span class="delta" id="today-delta"></span>
+      </div>
+      <dl class="hero-stats">
+        <div><dt>Requests</dt><dd id="today-req">–</dd></div>
+        <div><dt>Output tokens</dt><dd id="today-out">–</dd></div>
+        <div><dt>Cache read</dt><dd id="today-read">–</dd></div>
+        <div><dt>Cache write</dt><dd id="today-write">–</dd></div>
+      </dl>
+    </section>
+
+    <section class="kpis">
+      <div class="card kpi"><span class="label">Last 7 days</span><span class="kpi-num" id="k-7">–</span></div>
+      <div class="card kpi"><span class="label">This month</span><span class="kpi-num" id="k-month">–</span></div>
+      <div class="card kpi"><span class="label">Daily average · range</span><span class="kpi-num" id="k-avg">–</span></div>
+      <div class="card kpi"><span class="label">All time</span><span class="kpi-num" id="k-all">–</span></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Daily cost by model</h2>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="chart" id="daily-chart"></div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>Today by hour</h2></div>
+        <div class="chart" id="hourly-chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Where the cost goes · range</h2></div>
+        <div id="mix"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>By model · range</h2></div>
+      <div class="table-wrap"><table id="model-table"></table></div>
+    </section>
+
+    <p class="foot" id="foot">
+      Estimated from local Claude Code logs at Claude API list prices. A subscription plan is billed differently;
+      this shows what the same traffic would cost on the API. Claude.ai chat usage is not included.
+    </p>
+  </main>
+
+  <div class="tip" id="tip" role="tooltip" hidden></div>
+  <script src="assets/app.js"></script>
+</body>
+</html>

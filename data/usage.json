@@ -1,0 +1,640 @@
+{
+ "generated_at": "2026-12-07T22:17:19+08:00",
+ "utc_offset": "+0800",
+ "currency": "USD",
+ "note": "Estimated at Claude API list prices from local Claude Code logs.",
+ "pricing": {
+  "claude-fable-5-2": {
+   "input": 8.0,
+   "output": 40.0,
+   "cache_read": 0.2
+  },
+  "claude-mythos-5-2": {
+   "input": 8.0,
+   "output": 40.0,
+   "cache_read": 0.2
+  },
+  "claude-fable-5-1": {
+   "input": 10.0,
+   "output": 50.0,
+   "cache_read": 0.25
+  },
+  "claude-mythos-5-1": {
+   "input": 10.0,
+   "output": 50.0,
+   "cache_read": 0.25
+  },
+  "claude-fable-5": {
+   "input": 10.0,
+   "output": 50.0,
+   "cache_read": 1.0
+  },
+  "claude-mythos-5": {
+   "input": 10.0,
+   "output": 50.0,
+   "cache_read": 1.0
+  },
+  "claude-opus-5-5": {
+   "input": 4.0,
+   "output": 20.0,
+   "cache_read": 0.2
+  },
+  "claude-opus-5": {
+   "input": 5.0,
+   "output": 25.0,
+   "cache_read": 0.5
+  },
+  "claude-opus-4-8": {
+   "input": 5.0,
+   "output": 25.0,
+   "cache_read": 0.5
+  },
+  "claude-opus-4-7": {
+   "input": 5.0,
+   "output": 25.0,
+   "cache_read": 0.5
+  },
+  "claude-opus-4-6": {
+   "input": 5.0,
+   "output": 25.0,
+   "cache_read": 0.5
+  },
+  "claude-opus-4-5": {
+   "input": 5.0,
+   "output": 25.0,
+   "cache_read": 0.5
+  },
+  "claude-sonnet-5-5": {
+   "input": 2.0,
+   "output": 10.0,
+   "cache_read": 0.1
+  },
+  "claude-sonnet-5": {
+   "input": 2.0,
+   "output": 10.0,
+   "cache_read": 0.2
+  },
+  "claude-sonnet-4-6": {
+   "input": 3.0,
+   "output": 15.0,
+   "cache_read": 0.3
+  },
+  "claude-sonnet-4-5": {
+   "input": 3.0,
+   "output": 15.0,
+   "cache_read": 0.3
+  },
+  "claude-haiku-5-5": {
+   "input": 0.1,
+   "output": 0.5,
+   "cache_read": 0.01
+  },
+  "claude-haiku-4-5": {
+   "input": 1.0,
+   "output": 5.0,
+   "cache_read": 0.1
+  }
+ },
+ "unpriced_models": [],
+ "days": [
+  {
+   "input": 4056,
+   "output": 1658483,
+   "cache_write": 6438629,
+   "cache_read": 444338706,
+   "requests": 1884,
+   "cost": 196.4555,
+   "cost_input": 0.0168,
+   "cost_output": 34.0063,
+   "cost_cache_write": 41.6215,
+   "cost_cache_read": 120.8109,
+   "date": "2026-11-26",
+   "by_model": {
+    "claude-haiku-5-5": {
+     "input": 20,
+     "output": 14964,
+     "cache_write": 151149,
+     "cache_read": 111816,
+     "requests": 9,
+     "cost": 0.0275,
+     "cost_input": 0.0,
+     "cost_output": 0.0075,
+     "cost_cache_write": 0.0189,
+     "cost_cache_read": 0.0011
+    },
+    "claude-opus-4-8": {
+     "input": 626,
+     "output": 225690,
+     "cache_write": 568335,
+     "cache_read": 106548089,
+     "requests": 313,
+     "cost": 64.6028,
+     "cost_input": 0.0031,
+     "cost_output": 5.6423,
+     "cost_cache_write": 5.6834,
+     "cost_cache_read": 53.274
+    },
+    "claude-opus-5-5": {
+     "input": 3410,
+     "output": 1417829,
+     "cache_write": 5719145,
+     "cache_read": 337678801,
+     "requests": 1562,
+     "cost": 131.8252,
+     "cost_input": 0.0136,
+     "cost_output": 28.3566,
+     "cost_cache_write": 35.9192,
+     "cost_cache_read": 67.5358
+    }
+   }
+  },
+  {
+   "input": 588,
+   "output": 204872,
+   "cache_write": 1265946,
+   "cache_read": 32711863,
+   "requests": 277,
+   "cost": 19.1645,
+   "cost_input": 0.0024,
+   "cost_output": 4.0974,
+   "cost_cache_write": 8.5223,
+   "cost_cache_read": 6.5424,
+   "date": "2026-11-27",
+   "by_model": {
+    "claude-opus-5-5": {
+     "input": 588,
+     "output": 204872,
+     "cache_write": 1265946,
+     "cache_read": 32711863,
+     "requests": 277,
+     "cost": 19.1645,
+     "cost_input": 0.0024,
+     "cost_output": 4.0974,
+     "cost_cache_write": 8.5223,
+     "cost_cache_read": 6.5424
+    }
+   }
+  },
+  {
+   "input": 216,
+   "output": 99198,
+   "cache_write": 565321,
+   "cache_read": 18597739,
+   "requests": 100,
+   "cost": 9.964,
+   "cost_input": 0.0008,
+   "cost_output": 1.8928,
+   "cost_cache_write": 4.3553,
+   "cost_cache_read": 3.7152,
+   "date": "2026-11-28",
+   "by_model": {
+    "claude-haiku-5-5": {
+     "input": 8,
+     "output": 4676,
+     "cache_write": 21246,
+     "cache_read": 23064,
+     "requests": 3,
+     "cost": 0.0052,
+     "cost_input": 0.0,
+     "cost_output": 0.0023,
+     "cost_cache_write": 0.0027,
+     "cost_cache_read": 0.0002
+    },
+    "claude-opus-5-5": {
+     "input": 208,
+     "output": 94522,
+     "cache_write": 544075,
+     "cache_read": 18574675,
+     "requests": 97,
+     "cost": 9.9588,
+     "cost_input": 0.0008,
+     "cost_output": 1.8904,
+     "cost_cache_write": 4.3526,
+     "cost_cache_read": 3.7149
+    }
+   }
+  },
+  {
+   "input": 90,
+   "output": 15093,
+   "cache_write": 234922,
+   "cache_read": 10096960,
+   "requests": 41,
+   "cost": 4.201,
+   "cost_input": 0.0004,
+   "cost_output": 0.3019,
+   "cost_cache_write": 1.8794,
+   "cost_cache_read": 2.0194,
+   "date": "2026-11-29",
+   "by_model": {
+    "claude-opus-5-5": {
+     "input": 90,
+     "output": 15093,
+     "cache_write": 234922,
+     "cache_read": 10096960,
+     "requests": 41,
+     "cost": 4.201,
+     "cost_input": 0.0004,
+     "cost_output": 0.3019,
+     "cost_cache_write": 1.8794,
+     "cost_cache_read": 2.0194
+    }
+   }
+  },
+  {
+   "input": 1008,
+   "output": 404721,
+   "cache_write": 2468910,
+   "cache_read": 78930959,
+   "requests": 475,
+   "cost": 39.4196,
+   "cost_input": 0.004,
+   "cost_output": 8.0944,
+   "cost_cache_write": 15.5349,
+   "cost_cache_read": 15.7862,
+   "date": "2026-11-30",
+   "by_model": {
+    "claude-opus-5-5": {
+     "input": 1008,
+     "output": 404721,
+     "cache_write": 2468910,
+     "cache_read": 78930959,
+     "requests": 475,
+     "cost": 39.4196,
+     "cost_input": 0.004,
+     "cost_output": 8.0944,
+     "cost_cache_write": 15.5349,
+     "cost_cache_read": 15.7862
+    }
+   }
+  },
+  {
+   "input": 64,
+   "output": 23788,
+   "cache_write": 93813,
+   "cache_read": 3458133,
+   "requests": 31,
+   "cost": 1.9181,
+   "cost_input": 0.0003,
+   "cost_output": 0.4758,
+   "cost_cache_write": 0.7505,
+   "cost_cache_read": 0.6916,
+   "date": "2026-12-01",
+   "by_model": {
+    "claude-opus-5-5": {
+     "input": 64,
+     "output": 23788,
+     "cache_write": 93813,
+     "cache_read": 3458133,
+     "requests": 31,
+     "cost": 1.9181,
+     "cost_input": 0.0003,
+     "cost_output": 0.4758,
+     "cost_cache_write": 0.7505,
+     "cost_cache_read": 0.6916
+    }
+   }
+  },
+  {
+   "input": 52,
+   "output": 21028,
+   "cache_write": 61852,
+   "cache_read": 2787562,
+   "requests": 25,
+   "cost": 1.4731,
+   "cost_input": 0.0002,
+   "cost_output": 0.4206,
+   "cost_cache_write": 0.4948,
+   "cost_cache_read": 0.5575,
+   "date": "2026-12-04",
+   "by_model": {
+    "claude-opus-5-5": {
+     "input": 52,
+     "output": 21028,
+     "cache_write": 61852,
+     "cache_read": 2787562,
+     "requests": 25,
+     "cost": 1.4731,
+     "cost_input": 0.0002,
+     "cost_output": 0.4206,
+     "cost_cache_write": 0.4948,
+     "cost_cache_read": 0.5575
+    }
+   }
+  },
+  {
+   "input": 1116,
+   "output": 403586,
+   "cache_write": 1343928,
+   "cache_read": 116739077,
+   "requests": 472,
+   "cost": 41.6838,
+   "cost_input": 0.0044,
+   "cost_output": 7.967,
+   "cost_cache_write": 10.3655,
+   "cost_cache_read": 23.3469,
+   "date": "2026-12-06",
+   "by_model": {
+    "claude-haiku-5-5": {
+     "input": 4,
+     "output": 5371,
+     "cache_write": 49012,
+     "cache_read": 4665,
+     "requests": 2,
+     "cost": 0.0089,
+     "cost_input": 0.0,
+     "cost_output": 0.0027,
+     "cost_cache_write": 0.0061,
+     "cost_cache_read": 0.0
+    },
+    "claude-opus-5-5": {
+     "input": 1112,
+     "output": 398215,
+     "cache_write": 1294916,
+     "cache_read": 116734412,
+     "requests": 470,
+     "cost": 41.675,
+     "cost_input": 0.0044,
+     "cost_output": 7.9643,
+     "cost_cache_write": 10.3593,
+     "cost_cache_read": 23.3469
+    }
+   }
+  },
+  {
+   "input": 1882,
+   "output": 952529,
+   "cache_write": 4260572,
+   "cache_read": 175476727,
+   "requests": 854,
+   "cost": 84.5972,
+   "cost_input": 0.0075,
+   "cost_output": 18.7971,
+   "cost_cache_write": 30.723,
+   "cost_cache_read": 35.0696,
+   "date": "2026-12-07",
+   "by_model": {
+    "claude-haiku-5-5": {
+     "input": 14,
+     "output": 12997,
+     "cache_write": 137135,
+     "cache_read": 135585,
+     "requests": 7,
+     "cost": 0.025,
+     "cost_input": 0.0,
+     "cost_output": 0.0065,
+     "cost_cache_write": 0.0171,
+     "cost_cache_read": 0.0014
+    },
+    "claude-opus-5-5": {
+     "input": 1868,
+     "output": 939532,
+     "cache_write": 4123437,
+     "cache_read": 175341142,
+     "requests": 847,
+     "cost": 84.5722,
+     "cost_input": 0.0075,
+     "cost_output": 18.7906,
+     "cost_cache_write": 30.7059,
+     "cost_cache_read": 35.0682
+    }
+   }
+  }
+ ],
+ "hourly": {
+  "2026-11-26": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   2.4491,
+   11.8618,
+   18.952,
+   14.6604,
+   19.3969,
+   11.3255,
+   28.7971,
+   23.7677,
+   16.527,
+   11.0867,
+   36.5751,
+   1.0562
+  ],
+  "2026-11-27": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   2.6164,
+   0.0,
+   3.5682,
+   0.0,
+   1.2521,
+   0.0,
+   0.0,
+   9.8627,
+   0.0,
+   0.0,
+   1.8652,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "2026-11-28": [
+   0.0,
+   6.0858,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.144,
+   1.6499,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.0842,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "2026-11-29": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   4.201
+  ],
+  "2026-11-30": [
+   1.7099,
+   16.034,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   2.495,
+   2.6637,
+   9.3909,
+   0.1911,
+   0.0,
+   0.0,
+   3.5471,
+   0.0,
+   3.3878,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "2026-12-01": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.9181,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "2026-12-04": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.4731,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
+  ],
+  "2026-12-06": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   1.7461,
+   7.6862,
+   1.843,
+   0.0,
+   2.4972,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   2.2297,
+   15.309,
+   6.0816,
+   4.2909
+  ],
+  "2026-12-07": [
+   4.7209,
+   0.0,
+   0.0,
+   0.3255,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   8.471,
+   10.0166,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   6.3558,
+   1.7084,
+   17.9349,
+   6.1016,
+   11.3595,
+   13.4396,
+   4.1634,
+   0.0
+  ]
+ }
+}
