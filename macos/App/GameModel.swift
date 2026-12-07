@@ -15,14 +15,14 @@ struct BuildingDef {
 
 enum GameContent {
     static let buildings: [BuildingDef] = [
-        BuildingDef(emoji: "🐒", name: "Prompt Monkey", flavor: "Types 'make it better' on loop", baseCost: 15, baseRate: 0.3),
-        BuildingDef(emoji: "🤖", name: "Junior Agent", flavor: "Ships code. Sometimes it compiles", baseCost: 100, baseRate: 2),
-        BuildingDef(emoji: "🖥️", name: "GPU Rack", flavor: "Doubles as a space heater", baseCost: 1_100, baseRate: 12),
-        BuildingDef(emoji: "🗄️", name: "Cache Vault", flavor: "Never read the same token twice", baseCost: 12_000, baseRate: 70),
-        BuildingDef(emoji: "🏭", name: "Data Center", flavor: "Visible from low orbit", baseCost: 130_000, baseRate: 400),
-        BuildingDef(emoji: "⚛️", name: "Fusion Plant", flavor: "Finally, enough power for one more prompt", baseCost: 1_400_000, baseRate: 2_500),
-        BuildingDef(emoji: "🛰️", name: "Orbital Cluster", flavor: "Latency: astronomical. Vibes: immaculate", baseCost: 20_000_000, baseRate: 15_000),
-        BuildingDef(emoji: "☀️", name: "Dyson Cloud", flavor: "Wraps a star. Runs autocomplete", baseCost: 330_000_000, baseRate: 100_000),
+        BuildingDef(emoji: "🐒", name: "Prompt Monkey", flavor: "Types 'make it better' on loop", baseCost: 15, baseRate: 0.1),
+        BuildingDef(emoji: "🤖", name: "Junior Agent", flavor: "Ships code. Sometimes it compiles", baseCost: 180, baseRate: 1),
+        BuildingDef(emoji: "🖥️", name: "GPU Rack", flavor: "Doubles as a space heater", baseCost: 2_500, baseRate: 8),
+        BuildingDef(emoji: "🗄️", name: "Cache Vault", flavor: "Never read the same token twice", baseCost: 35_000, baseRate: 47),
+        BuildingDef(emoji: "🏭", name: "Data Center", flavor: "Visible from low orbit", baseCost: 500_000, baseRate: 260),
+        BuildingDef(emoji: "⚛️", name: "Fusion Plant", flavor: "Finally, enough power for one more prompt", baseCost: 7_500_000, baseRate: 1_400),
+        BuildingDef(emoji: "🛰️", name: "Orbital Cluster", flavor: "Latency: astronomical. Vibes: immaculate", baseCost: 120_000_000, baseRate: 7_800),
+        BuildingDef(emoji: "☀️", name: "Dyson Cloud", flavor: "Wraps a star. Runs autocomplete", baseCost: 2_000_000_000, baseRate: 44_000),
     ]
     static let costGrowth = 1.15
 
@@ -40,7 +40,22 @@ enum GameContent {
         ("Ship on Fridays", 20_000_000, 2_000),
     ]
 
-    static let ipoThreshold = 1e9
+    /// Pacing (tools/balance_sim.py, greedy play, Hype x1.8): every building
+    /// within ~10 active hours, first IPO after ~17h with perks, ~29h without.
+    static let ipoThreshold = 1e11
+    /// Shares are owed on *lifetime* earnings, by cube root: 10 shares at
+    /// $100B, 20 at $800B, 100 at $100Qa. Shares boost income, income grows
+    /// lifetime, and the cube root keeps that loop from running away: about
+    /// 900 shares after a year of daily play (tools/balance_sim.py --long).
+    static func sharesOwed(lifetime: Double) -> Int {
+        guard lifetime.isFinite, lifetime > 0 else { return 0 }
+        return Int(min(1e9, floor(10 * cbrt(lifetime / ipoThreshold))))
+    }
+    /// Lifetime earnings at which share number `n` is owed.
+    static func lifetimeFor(shares n: Int) -> Double { ipoThreshold * pow(Double(n) / 10, 3) }
+    /// Timed perks can be banked at most this far ahead, so a pile of Burn
+    /// credits can't become a permanent multiplier.
+    static let maxPerkBank: TimeInterval = 3600
 }
 
 struct UpgradeOffer: Identifiable {
@@ -73,7 +88,7 @@ enum Perk: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .overclock: return "x2 income for 10 minutes"
-        case .angel: return "Instantly earn 30 minutes of income"
+        case .angel: return "Instantly earn 30 minutes of income (+30% cost each time)"
         case .ghostwriter: return "Auto-ships 10 features/sec for 5 minutes"
         case .goldenCache: return "+10% income forever (stacks)"
         }
@@ -102,6 +117,7 @@ struct GameState: Codable {
     var goldenCaught = 0
     var perksUsed = 0
     var bestIncome = 0.0
+    var angelUses = 0          // this run; each angel costs 30% more
 
     init() {}
 
@@ -127,6 +143,7 @@ struct GameState: Codable {
         goldenCaught = try c.decodeIfPresent(Int.self, forKey: .goldenCaught) ?? d.goldenCaught
         perksUsed = try c.decodeIfPresent(Int.self, forKey: .perksUsed) ?? d.perksUsed
         bestIncome = try c.decodeIfPresent(Double.self, forKey: .bestIncome) ?? d.bestIncome
+        angelUses = try c.decodeIfPresent(Int.self, forKey: .angelUses) ?? d.angelUses
     }
 }
 
@@ -194,8 +211,16 @@ final class GameModel: ObservableObject {
         timer = t
     }
 
+    /// `--demo`: a throwaway empire with one of everything, never saved (for checks).
+    private let demo = CommandLine.arguments.contains("--demo")
+
     private init() {
-        load()
+        if demo {
+            s.owned = [120, 60, 40, 20, 10, 5, 3, 1]
+            s.cash = 5e9
+        } else {
+            load()
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.save() }
         }
@@ -252,7 +277,8 @@ final class GameModel: ObservableObject {
         let g = GameContent.costGrowth
         let start = b.baseCost * pow(g, Double(s.owned[i]))
         let n = floor(log(s.cash * (g - 1) / start + 1) / log(g))
-        return max(0, Int(n))
+        guard n.isFinite else { return 0 }
+        return Int(max(0, min(n, 10_000)))
     }
 
     func quantity(for i: Int) -> Int {
@@ -319,29 +345,43 @@ final class GameModel: ObservableObject {
 
     func perkCost(_ p: Perk) -> Double {
         switch p {
-        case .overclock: return 5
-        case .angel: return 10
+        case .overclock: return 10
+        case .angel: return 15 * pow(1.3, Double(s.angelUses))
         case .ghostwriter: return 8
-        case .goldenCache: return 20 * Double(s.goldenCacheLevel + 1)
+        case .goldenCache: return 25 * pow(1.6, Double(s.goldenCacheLevel))
         }
+    }
+
+    /// Timed perks are full once an hour is banked.
+    func perkFull(_ p: Perk) -> Bool {
+        let until: Date?
+        switch p {
+        case .overclock: until = s.overclockUntil
+        case .ghostwriter: until = s.ghostUntil
+        default: return false
+        }
+        return (until ?? .distantPast).timeIntervalSinceNow > GameContent.maxPerkBank - 60
     }
 
     func usePerk(_ p: Perk) {
         let c = perkCost(p)
-        guard burnAvailable >= c else { return }
+        guard burnAvailable >= c, !perkFull(p) else { return }
         s.burnSpent += c
         s.perksUsed += 1
         let now = Date()
         switch p {
         case .overclock:
-            s.overclockUntil = max(s.overclockUntil ?? now, now).addingTimeInterval(600)
+            s.overclockUntil = min(max(s.overclockUntil ?? now, now).addingTimeInterval(600),
+                                   now.addingTimeInterval(GameContent.maxPerkBank))
             say("⚡ Overclocked! x2 income for 10 minutes")
         case .angel:
             let gift = max(income * 1800, 100)
+            s.angelUses += 1
             earn(gift)
             say("😇 An angel invested \(Fmt.big(gift))")
         case .ghostwriter:
-            s.ghostUntil = max(s.ghostUntil ?? now, now).addingTimeInterval(300)
+            s.ghostUntil = min(max(s.ghostUntil ?? now, now).addingTimeInterval(300),
+                               now.addingTimeInterval(GameContent.maxPerkBank))
             say("👻 Ghostwriter on duty for 5 minutes")
         case .goldenCache:
             s.goldenCacheLevel += 1
@@ -351,8 +391,11 @@ final class GameModel: ObservableObject {
 
     // MARK: IPO (prestige)
 
-    var ipoShares: Int { Int(floor(10 * (s.runEarned / GameContent.ipoThreshold).squareRoot())) }
-    var canIPO: Bool { s.runEarned >= GameContent.ipoThreshold }
+    /// New shares an IPO would pay out now.
+    var ipoShares: Int { max(0, GameContent.sharesOwed(lifetime: s.lifetimeEarned) - s.shares) }
+    var canIPO: Bool { s.runEarned >= GameContent.ipoThreshold && ipoShares > 0 }
+    /// Lifetime earnings at which the next share is owed.
+    var nextShareAt: Double { GameContent.lifetimeFor(shares: s.shares + ipoShares + 1) }
 
     func ipo() {
         guard canIPO else { return }
@@ -383,7 +426,9 @@ final class GameModel: ObservableObject {
             s.frenzyUntil = Date().addingTimeInterval(30)
             say("🪙 Golden token! FRENZY: x7 everything for 30s")
         } else {
-            let gift = max(s.cash * 0.15, income * 90, 50)
+            // 15% of the bank, but never more than 15 minutes of income:
+            // uncapped, repeated catches would compound the bank forever.
+            let gift = max(min(s.cash * 0.15, income * 900), income * 90, 50)
             earn(gift)
             say("🪙 Golden token! +\(Fmt.big(gift))")
         }
@@ -392,6 +437,7 @@ final class GameModel: ObservableObject {
     // MARK: Loop
 
     private func earn(_ v: Double) {
+        guard v.isFinite, v > 0 else { return }
         s.cash += v
         s.runEarned += v
         s.lifetimeEarned += v
@@ -430,6 +476,7 @@ final class GameModel: ObservableObject {
     // MARK: Save / load
 
     func save() {
+        if demo { return }
         s.lastSaved = Date()
         lastSave = Date()
         let enc = JSONEncoder()
@@ -471,6 +518,8 @@ final class GameModel: ObservableObject {
 extension Fmt {
     /// $1.23M style for idle-game sized numbers.
     static func big(_ v: Double, dollar: Bool = true) -> String {
+        if !v.isFinite { return dollar ? "$∞" : "∞" }
+        if abs(v) >= 1e36 { return (dollar ? "$" : "") + String(format: "%.2e", v) }
         let units: [(Double, String)] = [(1e33, "Dc"), (1e30, "No"), (1e27, "Oc"), (1e24, "Sp"), (1e21, "Sx"),
                                          (1e18, "Qi"), (1e15, "Qa"), (1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
         let p = dollar ? "$" : ""

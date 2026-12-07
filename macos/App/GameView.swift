@@ -222,7 +222,8 @@ struct GameView: View {
             }
             ForEach(Perk.allCases) { p in
                 let cost = game.perkCost(p)
-                let ok = game.burnAvailable >= cost
+                let full = game.perkFull(p)
+                let ok = game.burnAvailable >= cost && !full
                 HStack(spacing: 10) {
                     Text(p.emoji).font(.system(size: 22))
                     VStack(alignment: .leading, spacing: 1) {
@@ -232,7 +233,7 @@ struct GameView: View {
                     }
                     Spacer()
                     Button { game.usePerk(p) } label: {
-                        Text("💎 " + Fmt.big(cost, dollar: false))
+                        Text(full ? "1h max" : "💎 " + Fmt.big(cost, dollar: false))
                             .font(.system(size: 11, weight: .bold)).monospacedDigit()
                             .frame(minWidth: 52)
                     }
@@ -325,7 +326,7 @@ struct GameView: View {
         let ok = game.s.cash >= c
         let each = game.rate(of: i) * game.multiplier
         return HStack(spacing: 12) {
-            Text(b.emoji).font(.system(size: 28)).frame(width: 40)
+            BuildingIcon(index: i, owned: game.s.owned[i])
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(b.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
@@ -370,13 +371,19 @@ struct GameView: View {
     // MARK: IPO
 
     private var ipoBar: some View {
-        let progress = min(1, game.s.runEarned / GameContent.ipoThreshold)
+        let runReady = game.s.runEarned >= GameContent.ipoThreshold
+        // Past the run threshold, the bar tracks lifetime toward the next share.
+        let progress = runReady && !game.canIPO
+            ? min(1, game.s.lifetimeEarned / game.nextShareAt)
+            : min(1, game.s.runEarned / GameContent.ipoThreshold)
         return HStack(spacing: 14) {
             Text("🔔").font(.system(size: 22))
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(game.canIPO
                          ? "Ready to IPO: reset your empire for \(game.ipoShares) shares (+\(game.ipoShares * 2)% income forever)"
+                         : runReady
+                         ? "Next share at \(Fmt.big(game.nextShareAt)) lifetime: keep growing"
                          : "IPO at \(Fmt.big(GameContent.ipoThreshold)) earned this run")
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                     Spacer()
