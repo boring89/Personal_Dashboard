@@ -41,6 +41,41 @@
     return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
   }
 
+  // Animate a number into place the first time it is shown.
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function countUp(node, value, fmt) {
+    var prev = node._v;
+    node._v = value;
+    if (reduceMotion || prev === value) { node.textContent = fmt(value); return; }
+    var from = prev == null ? 0 : prev, t0 = performance.now(), dur = prev == null ? 1400 : 500;
+    cancelAnimationFrame(node._raf);
+    (function step(now) {
+      var k = Math.min(1, (now - t0) / dur);
+      var e = 1 - Math.pow(1 - k, 4);
+      node.textContent = fmt(from + (value - from) * e);
+      if (k < 1) node._raf = requestAnimationFrame(step);
+    })(t0);
+  }
+
+  // Ranks by projected API-equivalent spend for the month.
+  var RANKS = [
+    [3000, "🐉", "Leviathan", "Anthropic should name a data center after you"],
+    [1000, "🐋", "Whale", "The tokens come to you"],
+    [400, "💎", "Token Tycoon", "Burns cache like it's kindling"],
+    [150, "🎩", "High Roller", "Comfortably ahead of the fee"],
+    [50, "💼", "Respectable", "Getting your money's worth"],
+    [0, "🪙", "Pocket Change", "The vault is mostly empty"],
+  ];
+  // Things the all-time burn could have bought (USD, rough).
+  var BUYS = [
+    ["🧋", "Bubble teas", 4],
+    ["☕", "Lattes", 5.5],
+    ["🍔", "Burgers", 14],
+    ["🥂", "Champagne bottles", 65],
+    ["🍣", "Omakase dinners", 180],
+    ["🎧", "AirPods Pro", 249],
+  ];
+
   // ---------- dates (in the exporter's timezone) ----------
   function offsetMinutes(z) { // "+0800" -> 480
     var m = /^([+-])(\d\d)(\d\d)$/.exec(z || "+0000");
@@ -207,7 +242,13 @@
       month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
     }) + " · data in UTC" + data.utc_offset.slice(0, 3) + ":" + data.utc_offset.slice(3);
 
-    $("today-cost").textContent = usd(t.cost);
+    countUp($("today-cost"), t.cost || 0, function (v) { return usd(v); });
+    var tokensToday = (t.input || 0) + (t.output || 0) + (t.cache_read || 0) + (t.cache_write || 0);
+    $("today-tokens").textContent = compact(tokensToday);
+    var off = offsetMinutes(data.utc_offset);
+    var nowLocal = new Date(Date.now() + off * 60000);
+    var hoursSoFar = Math.max(1, nowLocal.getUTCHours() + nowLocal.getUTCMinutes() / 60);
+    $("burn-rate").textContent = usd((t.cost || 0) / hoursSoFar);
     $("today-req").textContent = (t.requests || 0).toLocaleString("en-US");
     $("today-out").textContent = compact(t.output || 0);
     $("today-read").textContent = compact(t.cache_read || 0);
@@ -215,7 +256,7 @@
     if (y && y.cost > 0) {
       var diff = t.cost - y.cost;
       $("today-delta").innerHTML = '<span class="' + (diff >= 0 ? "up" : "down") + '">' +
-        (diff >= 0 ? "▲ " : "▼ ") + usd(Math.abs(diff)) + "</span> vs yesterday (" + usd(y.cost) + ")";
+        (diff >= 0 ? "▲ " : "▼ ") + usd(Math.abs(diff)) + "</span> " + (diff >= 0 ? "more" : "less") + " than yesterday (" + usd(y.cost) + ")";
     } else {
       $("today-delta").textContent = "";
     }
@@ -225,7 +266,27 @@
     $("k-7").textContent = usd(sum(last7, "cost"));
     var month = today.slice(0, 7);
     $("k-month").textContent = usd(sum(data.days.filter(function (d) { return d.date.slice(0, 7) === month; }), "cost"));
-    $("k-all").textContent = usd(sum(data.days, "cost"));
+    var allTime = sum(data.days, "cost");
+    countUp($("k-all"), allTime, function (v) { return usd(v); });
+
+    // rank from this month's projection
+    var dom = parseInt(today.slice(8, 10), 10);
+    var dim = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7), 0)).getUTCDate();
+    var projected = sum(data.days.filter(function (d) { return d.date.slice(0, 7) === month; }), "cost") / dom * dim;
+    var rank = RANKS.filter(function (r) { return projected >= r[0]; })[0];
+    $("rank-icon").textContent = rank[1];
+    $("rank-name").textContent = rank[2];
+    $("rank-sub").textContent = rank[3] + " · on pace for " + usd(projected, 0) + " this month";
+
+    // splurge list
+    $("buys").innerHTML = BUYS.map(function (b) {
+      var n = allTime / b[2];
+      return '<div class="buy" title="' + esc(usd(b[2])) + ' each"><span class="buy-emoji">' + b[0] +
+        '</span><span class="buy-num">' + (n >= 10 ? Math.floor(n).toLocaleString("en-US") : n.toFixed(1)) +
+        '</span><span class="buy-name">' + esc(b[1]) + "</span></div>";
+    }).join("");
+
+    startCoins(t.cost || 0);
 
     var days = rangeDays();
     $("k-avg").textContent = usd(sum(days, "cost") / Math.max(1, days.length));
@@ -319,9 +380,9 @@
     var projected = (mtd / dayOfMonth) * daysInMonth;
     var ratio = mtd / fee;
 
-    $("plan-ratio").textContent = ratio.toFixed(1) + "\u00d7";
+    countUp($("plan-ratio"), ratio, function (v) { return v.toFixed(1) + "\u00d7"; });
     $("plan-ratio-sub").innerHTML = ratio >= 1
-      ? "API-equivalent value of your " + esc(plan.name) + " fee · <span class=\"down\">" + usd(mtd - fee) + " more than you paid</span>"
+      ? "API-equivalent value of your " + esc(plan.name) + " fee · <span class=\"down\">" + usd(mtd - fee) + " of free tokens so far</span>"
       : "API-equivalent value of your " + esc(plan.name) + " fee · " + usd(fee - mtd) + " to break even";
     $("plan-mtd").textContent = usd(mtd);
     $("plan-fee").textContent = usd(fee, 0);
@@ -356,6 +417,60 @@
       }).join("") + "</tbody>";
   }
 
+  // ---------- coin rain (hero background) ----------
+  var coins = { started: false, list: [], target: 0 };
+  function startCoins(todayCost) {
+    // More money burned today, more coins. Capped to stay calm.
+    coins.target = Math.round(Math.min(70, 8 + todayCost / 2));
+    if (coins.started || reduceMotion) return;
+    coins.started = true;
+    var cv = $("coins"), ctx = cv.getContext("2d");
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    function size() {
+      cv.width = cv.clientWidth * dpr;
+      cv.height = cv.clientHeight * dpr;
+    }
+    size();
+    window.addEventListener("resize", size);
+    function spawn(randomY) {
+      return {
+        x: Math.random() * cv.width,
+        y: randomY ? Math.random() * cv.height : -20 * dpr,
+        r: (4 + Math.random() * 7) * dpr,
+        vy: (0.25 + Math.random() * 0.6) * dpr,
+        vx: (Math.random() - 0.5) * 0.15 * dpr,
+        spin: Math.random() * Math.PI * 2,
+        vs: 0.02 + Math.random() * 0.04,
+      };
+    }
+    function frame() {
+      while (coins.list.length < coins.target) coins.list.push(spawn(coins.list.length < coins.target));
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      var light = document.documentElement.getAttribute("data-theme") === "light";
+      coins.list.forEach(function (c, i) {
+        c.y += c.vy; c.x += c.vx; c.spin += c.vs;
+        if (c.y - c.r > cv.height) coins.list[i] = spawn(false);
+        var w = Math.abs(Math.cos(c.spin)) * c.r; // fake 3D flip
+        var g = ctx.createLinearGradient(c.x - c.r, c.y - c.r, c.x + c.r, c.y + c.r);
+        g.addColorStop(0, light ? "#f0cf74" : "#fff1b8");
+        g.addColorStop(0.5, light ? "#c99a2e" : "#e8c25a");
+        g.addColorStop(1, light ? "#8a6216" : "#9a6d1e");
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y, Math.max(0.8, w), c.r, 0, 0, Math.PI * 2);
+        ctx.fillStyle = g;
+        ctx.fill();
+        if (w > c.r * 0.5) {
+          ctx.fillStyle = "rgba(90,60,10,.55)";
+          ctx.font = "bold " + Math.round(c.r * 1.1) + "px Georgia, serif";
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText("$", c.x, c.y + c.r * 0.05);
+        }
+      });
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
   // ---------- controls ----------
   document.querySelectorAll("#plan-seg button").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -373,8 +488,7 @@
   });
   $("theme").addEventListener("click", function () {
     var root = document.documentElement;
-    var cur = root.getAttribute("data-theme") ||
-      (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    var cur = root.getAttribute("data-theme") || "dark";
     var next = cur === "dark" ? "light" : "dark";
     root.setAttribute("data-theme", next);
     localStorage.setItem("theme", next);

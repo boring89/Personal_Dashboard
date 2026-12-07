@@ -3,21 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Claude Usage Dashboard</title>
+  <title>Token Treasury · Claude Usage</title>
+  <meta name="theme-color" content="#0b0a08">
   <link rel="stylesheet" href="assets/style.css">
   <script>
-    // Apply the saved theme before first paint.
-    (function () {
-      var t = localStorage.getItem("theme");
-      if (t) document.documentElement.setAttribute("data-theme", t);
-    })();
+    // Dark (the vault) unless the viewer picked light before. Runs before first paint.
+    document.documentElement.setAttribute("data-theme", localStorage.getItem("theme") || "dark");
   </script>
 </head>
 <body class="viz-root">
   <header class="top">
-    <div>
-      <h1>Claude Usage</h1>
-      <p class="sub" id="updated">Loading…</p>
+    <div class="brand">
+      <span class="crest" aria-hidden="true">◆</span>
+      <div>
+        <h1>Token Treasury</h1>
+        <p class="sub"><span class="motto">Burning tokens like there's no tomorrow</span> · <span id="updated">Loading…</span></p>
+      </div>
     </div>
     <div class="controls">
       <div class="seg" role="group" aria-label="Range">
@@ -30,11 +31,23 @@
   </header>
 
   <main>
-    <section class="hero card">
-      <div class="hero-main">
-        <span class="label">Today · API-equivalent cost</span>
-        <span class="hero-num" id="today-cost">–</span>
-        <span class="delta" id="today-delta"></span>
+    <section class="hero card gilded">
+      <canvas id="coins" aria-hidden="true"></canvas>
+      <div class="hero-inner">
+        <div class="hero-main">
+          <span class="label">Burned today · at API list prices</span>
+          <span class="hero-num gold-text" id="today-cost">–</span>
+          <span class="delta" id="today-delta"></span>
+          <div class="hero-chips">
+            <span class="chip"><b id="today-tokens">–</b> tokens torched</span>
+            <span class="chip"><b id="burn-rate">–</b> per hour</span>
+          </div>
+        </div>
+        <div class="rank" id="rank">
+          <span class="rank-icon" id="rank-icon" aria-hidden="true">🐋</span>
+          <span class="rank-name gold-text" id="rank-name">–</span>
+          <span class="rank-sub" id="rank-sub"></span>
+        </div>
       </div>
       <dl class="hero-stats">
         <div><dt>Requests</dt><dd id="today-req">–</dd></div>
@@ -48,12 +61,12 @@
       <div class="card kpi"><span class="label">Last 7 days</span><span class="kpi-num" id="k-7">–</span></div>
       <div class="card kpi"><span class="label">This month</span><span class="kpi-num" id="k-month">–</span></div>
       <div class="card kpi"><span class="label">Daily average · range</span><span class="kpi-num" id="k-avg">–</span></div>
-      <div class="card kpi"><span class="label">All time</span><span class="kpi-num" id="k-all">–</span></div>
+      <div class="card kpi"><span class="label">All-time fortune</span><span class="kpi-num gold-text" id="k-all">–</span></div>
     </section>
 
-    <section class="card plan">
+    <section class="card plan gilded">
       <div class="card-head">
-        <h2>vs Claude subscription · this month</h2>
+        <h2>Subscription heist · this month</h2>
         <div class="seg" role="group" aria-label="Plan" id="plan-seg">
           <button data-plan="pro">Pro $20</button>
           <button data-plan="max5">Max 5x $100</button>
@@ -62,7 +75,7 @@
       </div>
       <div class="plan-body">
         <div class="plan-main">
-          <span class="hero-num" id="plan-ratio">–</span>
+          <span class="hero-num gold-text" id="plan-ratio">–</span>
           <span class="delta" id="plan-ratio-sub"></span>
         </div>
         <dl class="hero-stats plan-stats">
@@ -73,8 +86,8 @@
         </dl>
       </div>
       <div class="plan-bar" aria-hidden="true">
-        <div class="plan-fill" id="plan-fill"></div>
         <div class="plan-proj" id="plan-projbar"></div>
+        <div class="plan-fill" id="plan-fill"></div>
         <div class="plan-mark" id="plan-mark"><span>fee</span></div>
       </div>
       <div class="table-wrap"><table id="plan-table"></table></div>
@@ -82,7 +95,15 @@
 
     <section class="card">
       <div class="card-head">
-        <h2>Daily cost by model</h2>
+        <h2>What your all-time burn could have bought</h2>
+        <span class="hint">Purely hypothetical. Please keep the tokens.</span>
+      </div>
+      <div class="buys" id="buys"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Daily burn by model</h2>
         <div class="legend" id="legend"></div>
       </div>
       <div class="chart" id="daily-chart"></div>
@@ -94,7 +115,7 @@
         <div class="chart" id="hourly-chart"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>Where the cost goes · range</h2></div>
+        <div class="card-head"><h2>Where the money goes · range</h2></div>
         <div id="mix"></div>
       </div>
     </section>
