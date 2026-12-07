@@ -13,6 +13,7 @@ struct GameView: View {
     @State private var floats: [FloatText] = []
     @State private var pressed = false
     @State private var confirmReset = false
+    @State private var showTrophies = false
 
     var body: some View {
         GeometryReader { geo in
@@ -59,9 +60,14 @@ struct GameView: View {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
             game.bind(to: store)
+            game.isPlaying = true
+            if CommandLine.arguments.contains("--show-trophies") {
+                DebugSnapshot.render(TrophyRoom().environmentObject(game), size: CGSize(width: 720, height: 560), suffix: "-trophies")
+            }
             DebugSnapshot.scheduleIfRequested(title: "Token Tycoon")
         }
         .onDisappear {
+            game.isPlaying = false
             game.save()
             NSApp.setActivationPolicy(.accessory)
         }
@@ -114,6 +120,14 @@ struct GameView: View {
                          "Today's real Claude burn: \(Fmt.usd(game.todayBurn)). +1% income per $1.")
                 statChip("💎", Fmt.big(game.burnAvailable, dollar: false) + " Burn",
                          "Burn credits: $1 of real API-equivalent usage = 1 credit. Spend them on perks.")
+                Button { showTrophies.toggle() } label: {
+                    statChip("🏆", "\(game.s.achieved.count)/\(Achievements.all.count)",
+                             "Achievements: +\(game.s.achieved.count)% income. Click to see them all.")
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showTrophies, arrowEdge: .bottom) {
+                    TrophyRoom().environmentObject(game)
+                }
                 if game.s.shares > 0 {
                     statChip("📈", "\(game.s.shares) shares", "+\(game.s.shares * 2)% income forever, from IPOs.")
                 }
@@ -452,6 +466,28 @@ struct Pulse: ViewModifier {
     }
 }
 
+extension DebugSnapshot {
+    /// Render a view in an off-screen window and save it next to the snapshot path.
+    static func render<V: View>(_ view: V, size: CGSize, suffix: String) {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return }
+        let path = args[i + 1].replacingOccurrences(of: ".png", with: suffix + ".png")
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: size)
+        let win = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        win.contentView = host
+        win.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        win.orderFront(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+            win.orderOut(nil)
+        }
+    }
+}
+
 /// `--snapshot <path.png>`: save the game window to a PNG a few seconds after it
 /// opens (for checking the layout without screen-recording permission).
 enum DebugSnapshot {
@@ -461,10 +497,99 @@ enum DebugSnapshot {
         let path = args[i + 1]
         let delay = Double(ProcessInfo.processInfo.environment["SNAPSHOT_DELAY"] ?? "") ?? 3
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            guard let view = NSApp.windows.first(where: { $0.title == title && $0.isVisible })?.contentView,
-                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            // The game window, then any other visible window (popovers) as -2, -3...
+            let wins = NSApp.windows.filter { $0.isVisible && ($0.title == title || $0.className.contains("Popover")) }
+            for (n, w) in wins.enumerated() {
+                guard let view = w.contentView,
+                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let out = n == 0 ? path : path.replacingOccurrences(of: ".png", with: "-\(n + 1).png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+            }
+        }
+    }
+}
+
+// MARK: - Trophy room
+
+struct TrophyRoom: View {
+    @EnvironmentObject var game: GameModel
+    private let cols = [GridItem(.adaptive(minimum: 150), spacing: 8)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Trophy Room").font(.custom("Didot", size: 24).weight(.bold)).goldText()
+                Spacer()
+                Text("\(game.s.achieved.count) of \(Achievements.all.count) · +\(game.s.achieved.count)% income forever")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Gold.secondary)
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.06))
+                    Capsule().fill(Gold.gradient)
+                        .frame(width: g.size.width * Double(game.s.achieved.count) / Double(Achievements.all.count))
+                }
+            }
+            .frame(height: 6)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(Achievement.Category.allCases, id: \.self) { cat in
+                        let items = Achievements.all.filter { $0.category == cat }
+                        let got = items.filter { game.s.achieved[$0.id] != nil }.count
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label2(text: "\(cat.rawValue) · \(got)/\(items.count)")
+                            LazyVGrid(columns: cols, spacing: 8) {
+                                ForEach(items) { a in badge(a) }
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 4)
+            }
+        }
+        .padding(18)
+        .frame(width: 720, height: 560)
+        .background(Gold.bg)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func badge(_ a: Achievement) -> some View {
+        let date = game.s.achieved[a.id]
+        let got = date != nil
+        let secret = a.hidden && !got
+        return HStack(spacing: 10) {
+            Text(secret ? "❔" : a.emoji)
+                .font(.system(size: 26))
+                .grayscale(got ? 0 : 1)
+                .opacity(got ? 1 : 0.35)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(secret ? "???" : a.name)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(got ? Color.white : Gold.secondary)
+                Text(secret ? "A secret. Keep playing." : a.detail)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Gold.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let d = date {
+                    Text(d.formatted(date: .abbreviated, time: .omitted))
+                        .font(.system(size: 9)).foregroundStyle(Gold.mid)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: 84, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(got ? Gold.mid.opacity(0.10) : Color.white.opacity(0.03)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(got ? Gold.border : Color.white.opacity(0.06)))
+        .overlay(alignment: .topTrailing) {
+            if game.lastUnlocked == a.id {
+                Text("NEW").font(.system(size: 8, weight: .heavy))
+                    .foregroundStyle(Color(red: 0.1, green: 0.07, blue: 0.02))
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(Capsule().fill(Gold.gradient))
+                    .padding(6)
+            }
         }
     }
 }

@@ -97,6 +97,37 @@ struct GameState: Codable {
     var ghostUntil: Date?
     var frenzyUntil: Date?
     var lastSaved = Date()
+    // Added with achievements
+    var achieved: [String: Date] = [:]
+    var goldenCaught = 0
+    var perksUsed = 0
+    var bestIncome = 0.0
+
+    init() {}
+
+    /// Every field is optional on disk, so saves from older versions keep loading.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = GameState()
+        cash = try c.decodeIfPresent(Double.self, forKey: .cash) ?? d.cash
+        runEarned = try c.decodeIfPresent(Double.self, forKey: .runEarned) ?? d.runEarned
+        lifetimeEarned = try c.decodeIfPresent(Double.self, forKey: .lifetimeEarned) ?? d.lifetimeEarned
+        owned = try c.decodeIfPresent([Int].self, forKey: .owned) ?? d.owned
+        upgrades = try c.decodeIfPresent(Set<String>.self, forKey: .upgrades) ?? d.upgrades
+        clicks = try c.decodeIfPresent(Int.self, forKey: .clicks) ?? d.clicks
+        burnSpent = try c.decodeIfPresent(Double.self, forKey: .burnSpent) ?? d.burnSpent
+        goldenCacheLevel = try c.decodeIfPresent(Int.self, forKey: .goldenCacheLevel) ?? d.goldenCacheLevel
+        shares = try c.decodeIfPresent(Int.self, forKey: .shares) ?? d.shares
+        ipos = try c.decodeIfPresent(Int.self, forKey: .ipos) ?? d.ipos
+        overclockUntil = try c.decodeIfPresent(Date.self, forKey: .overclockUntil)
+        ghostUntil = try c.decodeIfPresent(Date.self, forKey: .ghostUntil)
+        frenzyUntil = try c.decodeIfPresent(Date.self, forKey: .frenzyUntil)
+        lastSaved = try c.decodeIfPresent(Date.self, forKey: .lastSaved) ?? d.lastSaved
+        achieved = try c.decodeIfPresent([String: Date].self, forKey: .achieved) ?? d.achieved
+        goldenCaught = try c.decodeIfPresent(Int.self, forKey: .goldenCaught) ?? d.goldenCaught
+        perksUsed = try c.decodeIfPresent(Int.self, forKey: .perksUsed) ?? d.perksUsed
+        bestIncome = try c.decodeIfPresent(Double.self, forKey: .bestIncome) ?? d.bestIncome
+    }
 }
 
 struct GoldenToken: Identifiable {
@@ -118,6 +149,13 @@ final class GameModel: ObservableObject {
     /// Real Claude usage, fed from UsageStore.
     @Published var todayBurn = 0.0
     @Published var allTimeBurn = 0.0
+    @Published var todayTokens = 0
+    /// True while the game window is open.
+    @Published var isPlaying = false
+    @Published var lastUnlocked: String?
+    private(set) var burstClicks = 0
+    private var clickTimes: [Date] = []
+    private var lastAchievementCheck = Date.distantPast
 
     private var timer: Timer?
     private var usageSub: AnyCancellable?
@@ -128,6 +166,7 @@ final class GameModel: ObservableObject {
         usageSub = store.$snap.sink { [weak self] snap in
             self?.todayBurn = snap.todayCost
             self?.allTimeBurn = snap.allTime
+            self?.todayTokens = snap.todayTokens
         }
     }
     private var lastTick = Date()
@@ -161,7 +200,7 @@ final class GameModel: ObservableObject {
     var ghosting: Bool { (s.ghostUntil ?? .distantPast) > Date() }
 
     var permanentMultiplier: Double {
-        (1 + 0.02 * Double(s.shares)) * (1 + 0.10 * Double(s.goldenCacheLevel))
+        (1 + 0.02 * Double(s.shares)) * (1 + 0.10 * Double(s.goldenCacheLevel)) * achievementBonus
     }
     var multiplier: Double {
         permanentMultiplier * hype * (overclocked ? 2 : 1) * (frenzy ? 7 : 1)
@@ -255,6 +294,11 @@ final class GameModel: ObservableObject {
         let v = clickValue
         earn(v)
         s.clicks += 1
+        let now = Date()
+        clickTimes.append(now)
+        clickTimes.removeAll { now.timeIntervalSince($0) > 2 }
+        burstClicks = clickTimes.count
+        if s.clicks == 1 || burstClicks >= 15 { checkAchievements() }
         return v
     }
 
@@ -273,6 +317,7 @@ final class GameModel: ObservableObject {
         let c = perkCost(p)
         guard burnAvailable >= c else { return }
         s.burnSpent += c
+        s.perksUsed += 1
         let now = Date()
         switch p {
         case .overclock:
@@ -307,6 +352,10 @@ final class GameModel: ObservableObject {
         s.burnSpent = keep.burnSpent
         s.goldenCacheLevel = keep.goldenCacheLevel
         s.clicks = keep.clicks
+        s.achieved = keep.achieved
+        s.goldenCaught = keep.goldenCaught
+        s.perksUsed = keep.perksUsed
+        s.bestIncome = keep.bestIncome
         say("🔔 IPO #\(s.ipos)! +\(gained) shares (+\(gained * 2)% income forever)")
         save()
     }
@@ -316,6 +365,7 @@ final class GameModel: ObservableObject {
     func catchGolden() {
         guard golden != nil else { return }
         golden = nil
+        s.goldenCaught += 1
         if Bool.random() {
             s.frenzyUntil = Date().addingTimeInterval(30)
             say("🪙 Golden token! FRENZY: x7 everything for 30s")
@@ -346,6 +396,10 @@ final class GameModel: ObservableObject {
             golden = GoldenToken(x: .random(in: 0.1...0.9), y: .random(in: 0.15...0.85),
                                  expires: now.addingTimeInterval(12))
             nextGolden = now.addingTimeInterval(.random(in: 60...180))
+        }
+        if now.timeIntervalSince(lastAchievementCheck) >= 1 {
+            lastAchievementCheck = now
+            checkAchievements()
         }
         if now.timeIntervalSince(lastSave) > 10 { save() }
     }
