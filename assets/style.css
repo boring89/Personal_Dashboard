@@ -162,3 +162,15 @@ td .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; m
   .hero-stats { grid-template-columns: repeat(2, auto); }
   .hero-num { font-size: 42px; }
 }
+
+/* Subscription comparison */
+.plan-body { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+.plan-main { display: flex; flex-direction: column; gap: 2px; }
+.plan-bar { position: relative; height: 12px; margin: 22px 0 18px; background: var(--grid); border-radius: 4px; }
+.plan-fill, .plan-proj { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.plan-proj { background: var(--series-1); opacity: .25; }
+.plan-fill { background: var(--series-1); }
+.plan-mark { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--text-primary); }
+.plan-mark span { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--text-secondary); white-space: nowrap; }
+.plan .table-wrap { margin-top: 4px; }
+.plan-legend { color: var(--text-secondary); font-size: 12px; }

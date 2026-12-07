@@ -2,7 +2,16 @@
   "use strict";
 
   var NS = "http://www.w3.org/2000/svg";
-  var state = { data: null, range: "30" };
+  // Subscription plans to compare against (USD / month). DEFAULT_PLAN is what
+  // visitors see first; a viewer's own choice is remembered in their browser.
+  var PLANS = {
+    pro:   { name: "Pro", fee: 20 },
+    max5:  { name: "Max 5x", fee: 100 },
+    max20: { name: "Max 20x", fee: 200 },
+  };
+  var DEFAULT_PLAN = "max5";
+  var savedPlan = localStorage.getItem("plan");
+  var state = { data: null, range: "30", plan: PLANS[savedPlan] ? savedPlan : DEFAULT_PLAN };
   var $ = function (id) { return document.getElementById(id); };
 
   // ---------- formatting ----------
@@ -221,6 +230,8 @@
     var days = rangeDays();
     $("k-avg").textContent = usd(sum(days, "cost") / Math.max(1, days.length));
 
+    renderPlan(map, today);
+
     // legend
     var used = models.filter(function (mo) { return days.some(function (d) { return d.by_model[mo]; }); });
     $("legend").innerHTML = used.map(function (mo) {
@@ -286,10 +297,76 @@
       }).join("") + "</tbody><tfoot><tr><td>Total</td>" + cells(tot) + "</tr></tfoot>";
   }
 
+  // ---------- subscription comparison ----------
+  function renderPlan(map, today) {
+    var plan = PLANS[state.plan];
+    var fee = plan.fee;
+    document.querySelectorAll("#plan-seg button").forEach(function (b) {
+      b.classList.toggle("on", b.getAttribute("data-plan") === state.plan);
+    });
+
+    var month = today.slice(0, 7);
+    var y = parseInt(month.slice(0, 4), 10), mo = parseInt(month.slice(5, 7), 10);
+    var daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+    var dayOfMonth = parseInt(today.slice(8, 10), 10);
+
+    var mtd = 0, evenDay = null;
+    for (var dnum = 1; dnum <= dayOfMonth; dnum++) {
+      var key = month + "-" + (dnum < 10 ? "0" : "") + dnum;
+      mtd += map[key] ? map[key].cost : 0;
+      if (evenDay === null && mtd >= fee) evenDay = key;
+    }
+    var projected = (mtd / dayOfMonth) * daysInMonth;
+    var ratio = mtd / fee;
+
+    $("plan-ratio").textContent = ratio.toFixed(1) + "\u00d7";
+    $("plan-ratio-sub").innerHTML = ratio >= 1
+      ? "API-equivalent value of your " + esc(plan.name) + " fee · <span class=\"down\">" + usd(mtd - fee) + " more than you paid</span>"
+      : "API-equivalent value of your " + esc(plan.name) + " fee · " + usd(fee - mtd) + " to break even";
+    $("plan-mtd").textContent = usd(mtd);
+    $("plan-fee").textContent = usd(fee, 0);
+    $("plan-proj").textContent = usd(projected, 0) + " (" + (projected / fee).toFixed(1) + "\u00d7)";
+    $("plan-even").textContent = evenDay
+      ? new Date(evenDay + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
+      : "Not yet";
+
+    var scale = Math.max(projected, fee, mtd) * 1.05 || 1;
+    $("plan-fill").style.width = (mtd / scale * 100).toFixed(2) + "%";
+    $("plan-projbar").style.width = (projected / scale * 100).toFixed(2) + "%";
+    $("plan-mark").style.left = (fee / scale * 100).toFixed(2) + "%";
+
+    // Month-by-month history.
+    var months = {};
+    state.data.days.forEach(function (d) {
+      var k = d.date.slice(0, 7);
+      months[k] = (months[k] || 0) + d.cost;
+    });
+    var keys = Object.keys(months).sort().reverse();
+    var firstDate = state.data.days.length ? state.data.days[0].date : today;
+    var firstMonth = firstDate.slice(0, 7), firstDay = firstDate.slice(8, 10);
+    $("plan-table").innerHTML =
+      "<thead><tr><th>Month</th><th>API-equivalent</th><th>" + esc(plan.name) + " fee</th><th>Value \u00d7</th><th>Difference</th></tr></thead><tbody>" +
+      keys.map(function (k) {
+        var v = months[k];
+        var label = new Date(k + "-01T00:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+        if (k === month) label += " (so far)";
+        else if (k === firstMonth && firstDay !== "01") label += " (from day " + parseInt(firstDay, 10) + ")";
+        return "<tr><td>" + label + "</td><td>" + usd(v) + "</td><td>" + usd(fee, 0) + "</td><td>" +
+          (v / fee).toFixed(1) + "\u00d7</td><td>" + (v >= fee ? "+" : "\u2212") + usd(Math.abs(v - fee)) + "</td></tr>";
+      }).join("") + "</tbody>";
+  }
+
   // ---------- controls ----------
-  document.querySelectorAll(".seg button").forEach(function (b) {
+  document.querySelectorAll("#plan-seg button").forEach(function (b) {
     b.addEventListener("click", function () {
-      document.querySelectorAll(".seg button").forEach(function (x) { x.classList.toggle("on", x === b); });
+      state.plan = b.getAttribute("data-plan");
+      localStorage.setItem("plan", state.plan);
+      if (state.data) render();
+    });
+  });
+  document.querySelectorAll("[data-range]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[data-range]").forEach(function (x) { x.classList.toggle("on", x === b); });
       state.range = b.getAttribute("data-range");
       render();
     });

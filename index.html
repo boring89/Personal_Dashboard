@@ -51,6 +51,35 @@
       <div class="card kpi"><span class="label">All time</span><span class="kpi-num" id="k-all">–</span></div>
     </section>
 
+    <section class="card plan">
+      <div class="card-head">
+        <h2>vs Claude subscription · this month</h2>
+        <div class="seg" role="group" aria-label="Plan" id="plan-seg">
+          <button data-plan="pro">Pro $20</button>
+          <button data-plan="max5">Max 5x $100</button>
+          <button data-plan="max20">Max 20x $200</button>
+        </div>
+      </div>
+      <div class="plan-body">
+        <div class="plan-main">
+          <span class="hero-num" id="plan-ratio">–</span>
+          <span class="delta" id="plan-ratio-sub"></span>
+        </div>
+        <dl class="hero-stats plan-stats">
+          <div><dt>Month to date</dt><dd id="plan-mtd">–</dd></div>
+          <div><dt>Plan fee</dt><dd id="plan-fee">–</dd></div>
+          <div><dt>Projected month</dt><dd id="plan-proj">–</dd></div>
+          <div><dt>Paid off</dt><dd id="plan-even">–</dd></div>
+        </dl>
+      </div>
+      <div class="plan-bar" aria-hidden="true">
+        <div class="plan-fill" id="plan-fill"></div>
+        <div class="plan-proj" id="plan-projbar"></div>
+        <div class="plan-mark" id="plan-mark"><span>fee</span></div>
+      </div>
+      <div class="table-wrap"><table id="plan-table"></table></div>
+    </section>
+
     <section class="card">
       <div class="card-head">
         <h2>Daily cost by model</h2>
