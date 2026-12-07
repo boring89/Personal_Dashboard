@@ -1,0 +1,470 @@
+import AppKit
+import SwiftUI
+
+struct FloatText: Identifiable {
+    let id = UUID()
+    let text: String
+    let dx: CGFloat
+}
+
+struct GameView: View {
+    @EnvironmentObject var game: GameModel
+    @EnvironmentObject var store: UsageStore
+    @State private var floats: [FloatText] = []
+    @State private var pressed = false
+    @State private var confirmReset = false
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                background
+                VStack(spacing: 14) {
+                    topBar
+                    HStack(alignment: .top, spacing: 14) {
+                        leftColumn.frame(width: 300)
+                        rightColumn
+                    }
+                    ipoBar
+                }
+                .padding(18)
+
+                if let g = game.golden {
+                    goldenToken(g)
+                        .position(x: geo.size.width * g.x, y: geo.size.height * g.y)
+                        .transition(.scale.combined(with: .opacity))
+                }
+                if let t = game.toast {
+                    VStack {
+                        Spacer()
+                        Text(t)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16).padding(.vertical, 10)
+                            .background(Capsule().fill(Gold.card))
+                            .overlay(Capsule().stroke(Gold.border))
+                            .shadow(color: .black.opacity(0.5), radius: 12)
+                            .padding(.bottom, 80)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
+                }
+            }
+            .animation(.spring(duration: 0.35), value: game.toast)
+            .animation(.spring(duration: 0.4), value: game.golden?.id)
+        }
+        .frame(minWidth: 980, minHeight: 680)
+        .environment(\.colorScheme, .dark)
+        .onAppear {
+            // Show in the Dock and Cmd-Tab while the game is open.
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            game.bind(to: store)
+            DebugSnapshot.scheduleIfRequested(title: "Token Tycoon")
+        }
+        .onDisappear {
+            game.save()
+            NSApp.setActivationPolicy(.accessory)
+        }
+        .confirmationDialog("Erase all progress?", isPresented: $confirmReset) {
+            Button("Erase everything", role: .destructive) { game.resetEverything() }
+        } message: {
+            Text("Cash, buildings, upgrades and shares go back to zero. Burn credits you have already spent stay spent.")
+        }
+    }
+
+    private var background: some View {
+        ZStack {
+            Gold.bg
+            RadialGradient(colors: [Gold.mid.opacity(0.12), .clear], center: .topLeading, startRadius: 0, endRadius: 700)
+            RadialGradient(colors: [Gold.mid.opacity(0.08), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 600)
+        }
+        .ignoresSafeArea()
+    }
+
+    // MARK: Top bar
+
+    private var topBar: some View {
+        HStack(alignment: .center, spacing: 16) {
+            HStack(spacing: 10) {
+                Text("◆")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Color(red: 0.1, green: 0.07, blue: 0.02))
+                    .frame(width: 36, height: 36)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Gold.gradient))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Token Tycoon").font(.custom("Didot", size: 22).weight(.bold)).foregroundStyle(.white)
+                    Text("An AI startup, fuelled by your real Claude burn")
+                        .font(.system(size: 11)).italic().foregroundStyle(Gold.mid)
+                }
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(Fmt.big(game.s.cash))
+                    .font(.custom("Didot", size: 40).weight(.bold))
+                    .monospacedDigit()
+                    .goldText()
+                    .shadow(color: Gold.mid.opacity(0.35), radius: 10)
+                Text("+" + Fmt.big(game.income) + " / sec")
+                    .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(Gold.secondary)
+            }
+            Spacer()
+            HStack(spacing: 8) {
+                statChip("🔥", String(format: "Hype ×%.2f", game.hype),
+                         "Today's real Claude burn: \(Fmt.usd(game.todayBurn)). +1% income per $1.")
+                statChip("💎", Fmt.big(game.burnAvailable, dollar: false) + " Burn",
+                         "Burn credits: $1 of real API-equivalent usage = 1 credit. Spend them on perks.")
+                if game.s.shares > 0 {
+                    statChip("📈", "\(game.s.shares) shares", "+\(game.s.shares * 2)% income forever, from IPOs.")
+                }
+                Menu {
+                    Button("Save now") { game.save(); game.say("💾 Saved") }
+                    Divider()
+                    Button("Erase all progress…") { confirmReset = true }
+                } label: { Image(systemName: "gearshape") }
+                .menuStyle(.borderlessButton)
+                .frame(width: 28)
+            }
+        }
+    }
+
+    private func statChip(_ icon: String, _ text: String, _ help: String) -> some View {
+        HStack(spacing: 5) {
+            Text(icon)
+            Text(text).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Capsule().fill(Gold.mid.opacity(0.08)))
+        .overlay(Capsule().stroke(Gold.border))
+        .help(help)
+    }
+
+    // MARK: Left column
+
+    private var leftColumn: some View {
+        VStack(spacing: 14) {
+            shipCard
+            perksCard
+        }
+    }
+
+    private var shipCard: some View {
+        VStack(spacing: 10) {
+            Label2(text: "Ship a feature")
+            ZStack {
+                Button {
+                    let v = game.ship()
+                    let f = FloatText(text: "+" + Fmt.big(v), dx: .random(in: -50...50))
+                    floats.append(f)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { floats.removeAll { $0.id == f.id } }
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(RadialGradient(colors: [Gold.light, Gold.mid, Gold.deep],
+                                                 center: .init(x: 0.35, y: 0.3), startRadius: 4, endRadius: 90))
+                            .overlay(Circle().stroke(Gold.light.opacity(0.6), lineWidth: 2))
+                            .shadow(color: Gold.mid.opacity(game.frenzy ? 0.9 : 0.45), radius: game.frenzy ? 30 : 18)
+                        Text("◆")
+                            .font(.system(size: 54, weight: .bold))
+                            .foregroundStyle(Color(red: 0.25, green: 0.17, blue: 0.04).opacity(0.85))
+                    }
+                    .frame(width: 150, height: 150)
+                }
+                .buttonStyle(PressScale())
+
+                ForEach(floats) { f in
+                    FloatingLabel(text: f.text, dx: f.dx)
+                }
+            }
+            .frame(height: 170)
+            Text(Fmt.big(game.clickValue) + " per ship")
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(Gold.secondary)
+            HStack(spacing: 6) {
+                if game.overclocked { effectBadge("⚡ Overclock", game.s.overclockUntil) }
+                if game.frenzy { effectBadge("🪙 Frenzy ×7", game.s.frenzyUntil) }
+                if game.ghosting { effectBadge("👻 Ghostwriter", game.s.ghostUntil) }
+            }
+            .frame(minHeight: 22)
+        }
+        .frame(maxWidth: .infinity)
+        .card(gilded: true)
+    }
+
+    private func effectBadge(_ text: String, _ until: Date?) -> some View {
+        let left = max(0, Int((until ?? Date()).timeIntervalSinceNow))
+        return Text("\(text) \(left / 60):\(String(format: "%02d", left % 60))")
+            .font(.system(size: 10, weight: .bold)).monospacedDigit()
+            .foregroundStyle(Color(red: 0.1, green: 0.07, blue: 0.02))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(Gold.gradient))
+    }
+
+    private var perksCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label2(text: "Burn perks")
+                Spacer()
+                Text("paid with real usage").font(.system(size: 10)).italic().foregroundStyle(Gold.secondary)
+            }
+            ForEach(Perk.allCases) { p in
+                let cost = game.perkCost(p)
+                let ok = game.burnAvailable >= cost
+                HStack(spacing: 10) {
+                    Text(p.emoji).font(.system(size: 22))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(p.name + (p == .goldenCache && game.s.goldenCacheLevel > 0 ? " Lv\(game.s.goldenCacheLevel)" : ""))
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        Text(p.detail).font(.system(size: 10)).foregroundStyle(Gold.secondary)
+                    }
+                    Spacer()
+                    Button { game.usePerk(p) } label: {
+                        Text("💎 " + Fmt.big(cost, dollar: false))
+                            .font(.system(size: 11, weight: .bold)).monospacedDigit()
+                            .frame(minWidth: 52)
+                    }
+                    .buttonStyle(GoldButton(enabled: ok))
+                    .disabled(!ok)
+                }
+            }
+        }
+        .card()
+    }
+
+    // MARK: Right column
+
+    private var rightColumn: some View {
+        VStack(spacing: 14) {
+            upgradesCard
+            buildingsCard
+        }
+    }
+
+    private var upgradesCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label2(text: "Upgrades")
+            let offers = game.upgradeOffers
+            if offers.isEmpty {
+                Text("Hire more staff and ship more features to unlock upgrades.")
+                    .font(.system(size: 11)).foregroundStyle(Gold.secondary)
+                    .frame(height: 52)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(offers) { u in
+                            let ok = game.s.cash >= u.cost
+                            Button { game.buyUpgrade(u) } label: {
+                                HStack(spacing: 8) {
+                                    Text(u.emoji).font(.system(size: 22))
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(u.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                                        Text(u.detail).font(.system(size: 9)).foregroundStyle(Gold.secondary)
+                                        Text(Fmt.big(u.cost)).font(.system(size: 11, weight: .bold)).monospacedDigit()
+                                            .foregroundStyle(ok ? Gold.mid : Gold.secondary)
+                                    }
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 10).fill(ok ? Gold.mid.opacity(0.10) : Color.white.opacity(0.03)))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(ok ? Gold.border : Color.white.opacity(0.06)))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!ok)
+                        }
+                    }
+                }
+                .frame(height: 52)
+            }
+        }
+        .card()
+    }
+
+    private var buildingsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label2(text: "Your empire")
+                Spacer()
+                Picker("", selection: $game.buyQty) {
+                    Text("×1").tag(1)
+                    Text("×10").tag(10)
+                    Text("Max").tag(0)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .tint(Gold.deep)
+                .frame(width: 150)
+            }
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(GameContent.buildings.indices, id: \.self) { i in
+                        if game.isUnlocked(i) { buildingRow(i) } else { lockedRow(i) }
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .card()
+    }
+
+    private func buildingRow(_ i: Int) -> some View {
+        let b = GameContent.buildings[i]
+        let q = game.quantity(for: i)
+        let c = game.cost(of: i, qty: q)
+        let ok = game.s.cash >= c
+        let each = game.rate(of: i) * game.multiplier
+        return HStack(spacing: 12) {
+            Text(b.emoji).font(.system(size: 28)).frame(width: 40)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(b.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    if game.tierCount(i) > 0 {
+                        Text("★\(game.tierCount(i))").font(.system(size: 10, weight: .bold)).foregroundStyle(Gold.mid)
+                    }
+                }
+                Text(b.flavor).font(.system(size: 10)).italic().foregroundStyle(Gold.secondary)
+                Text(Fmt.big(each) + "/s each · " + Fmt.big(each * Double(game.s.owned[i])) + "/s total")
+                    .font(.system(size: 10)).monospacedDigit().foregroundStyle(Gold.secondary)
+            }
+            Spacer()
+            Text("\(game.s.owned[i])")
+                .font(.custom("Didot", size: 26).weight(.bold)).monospacedDigit()
+                .goldText()
+                .frame(minWidth: 50, alignment: .trailing)
+            Button { game.buy(i) } label: {
+                VStack(spacing: 0) {
+                    Text("Buy ×\(q)").font(.system(size: 10, weight: .bold))
+                    Text(Fmt.big(c)).font(.system(size: 12, weight: .bold)).monospacedDigit()
+                }
+                .frame(width: 92)
+            }
+            .buttonStyle(GoldButton(enabled: ok))
+            .disabled(!ok)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.025)))
+    }
+
+    private func lockedRow(_ i: Int) -> some View {
+        HStack(spacing: 12) {
+            Text("❔").font(.system(size: 24)).frame(width: 40).opacity(0.4)
+            Text("Hire a \(GameContent.buildings[i - 1].name) to reveal")
+                .font(.system(size: 12)).foregroundStyle(Gold.secondary.opacity(0.6))
+            Spacer()
+        }
+        .padding(.horizontal, 10).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.015)))
+    }
+
+    // MARK: IPO
+
+    private var ipoBar: some View {
+        let progress = min(1, game.s.runEarned / GameContent.ipoThreshold)
+        return HStack(spacing: 14) {
+            Text("🔔").font(.system(size: 22))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(game.canIPO
+                         ? "Ready to IPO: reset your empire for \(game.ipoShares) shares (+\(game.ipoShares * 2)% income forever)"
+                         : "IPO at \(Fmt.big(GameContent.ipoThreshold)) earned this run")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    Spacer()
+                    Text("Earned this run " + Fmt.big(game.s.runEarned) + " · lifetime " + Fmt.big(game.s.lifetimeEarned))
+                        .font(.system(size: 10)).monospacedDigit().foregroundStyle(Gold.secondary)
+                }
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.06))
+                        Capsule().fill(Gold.gradient).frame(width: g.size.width * progress)
+                    }
+                }
+                .frame(height: 8)
+            }
+            Button("Ring the bell") { game.ipo() }
+                .buttonStyle(GoldButton(enabled: game.canIPO))
+                .disabled(!game.canIPO)
+        }
+        .card(gilded: game.canIPO)
+    }
+
+    // MARK: Golden token
+
+    private func goldenToken(_ g: GoldenToken) -> some View {
+        Button { game.catchGolden() } label: {
+            ZStack {
+                Circle().fill(Gold.gradient).frame(width: 54, height: 54)
+                    .shadow(color: Gold.light.opacity(0.9), radius: 18)
+                Text("$").font(.custom("Didot", size: 30).weight(.bold))
+                    .foregroundStyle(Color(red: 0.3, green: 0.2, blue: 0.05))
+            }
+        }
+        .buttonStyle(PressScale())
+        .help("Catch it!")
+        .modifier(Pulse())
+    }
+}
+
+// MARK: - Bits
+
+struct PressScale: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.93 : 1)
+            .animation(.spring(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+struct GoldButton: ButtonStyle {
+    let enabled: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(enabled ? Color(red: 0.1, green: 0.07, blue: 0.02) : Gold.secondary)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(enabled ? AnyShapeStyle(Gold.gradient) : AnyShapeStyle(Color.white.opacity(0.05)))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(enabled ? Gold.light.opacity(0.4) : Color.white.opacity(0.08)))
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+    }
+}
+
+struct FloatingLabel: View {
+    let text: String
+    let dx: CGFloat
+    @State private var up = false
+    var body: some View {
+        Text(text)
+            .font(.system(size: 15, weight: .bold)).monospacedDigit()
+            .foregroundStyle(Gold.light)
+            .shadow(color: .black.opacity(0.6), radius: 3)
+            .offset(x: dx, y: up ? -95 : -30)
+            .opacity(up ? 0 : 1)
+            .allowsHitTesting(false)
+            .onAppear { withAnimation(.easeOut(duration: 0.85)) { up = true } }
+    }
+}
+
+struct Pulse: ViewModifier {
+    @State private var on = false
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(on ? 1.1 : 0.95)
+            .onAppear { withAnimation(.easeInOut(duration: 0.6).repeatForever()) { on = true } }
+    }
+}
+
+/// `--snapshot <path.png>`: save the game window to a PNG a few seconds after it
+/// opens (for checking the layout without screen-recording permission).
+enum DebugSnapshot {
+    static func scheduleIfRequested(title: String) {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return }
+        let path = args[i + 1]
+        let delay = Double(ProcessInfo.processInfo.environment["SNAPSHOT_DELAY"] ?? "") ?? 3
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard let view = NSApp.windows.first(where: { $0.title == title && $0.isVisible })?.contentView,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        }
+    }
+}

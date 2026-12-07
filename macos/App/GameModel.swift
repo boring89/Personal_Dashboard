@@ -1,0 +1,409 @@
+import AppKit
+import Combine
+import Foundation
+import SwiftUI
+
+// MARK: - Content
+
+struct BuildingDef {
+    let emoji: String
+    let name: String
+    let flavor: String
+    let baseCost: Double
+    let baseRate: Double   // $ per second, each
+}
+
+enum GameContent {
+    static let buildings: [BuildingDef] = [
+        BuildingDef(emoji: "🐒", name: "Prompt Monkey", flavor: "Types 'make it better' on loop", baseCost: 15, baseRate: 0.3),
+        BuildingDef(emoji: "🤖", name: "Junior Agent", flavor: "Ships code. Sometimes it compiles", baseCost: 100, baseRate: 2),
+        BuildingDef(emoji: "🖥️", name: "GPU Rack", flavor: "Doubles as a space heater", baseCost: 1_100, baseRate: 12),
+        BuildingDef(emoji: "🗄️", name: "Cache Vault", flavor: "Never read the same token twice", baseCost: 12_000, baseRate: 70),
+        BuildingDef(emoji: "🏭", name: "Data Center", flavor: "Visible from low orbit", baseCost: 130_000, baseRate: 400),
+        BuildingDef(emoji: "⚛️", name: "Fusion Plant", flavor: "Finally, enough power for one more prompt", baseCost: 1_400_000, baseRate: 2_500),
+        BuildingDef(emoji: "🛰️", name: "Orbital Cluster", flavor: "Latency: astronomical. Vibes: immaculate", baseCost: 20_000_000, baseRate: 15_000),
+        BuildingDef(emoji: "☀️", name: "Dyson Cloud", flavor: "Wraps a star. Runs autocomplete", baseCost: 330_000_000, baseRate: 100_000),
+    ]
+    static let costGrowth = 1.15
+
+    /// Each building gets x2 upgrades when you own this many of it.
+    static let tierThresholds = [10, 25, 50, 100, 150, 200]
+    static let tierCostFactor: [Double] = [10, 50, 500, 5_000, 50_000, 500_000]
+    static let tierNames = ["Fine-tuned", "Distilled", "Turbo", "Quantized", "Agentic", "Transcendent"]
+
+    /// Clicking upgrades: x2 click value and +1% of income per click each.
+    static let clickUpgrades: [(name: String, cost: Double, clicksNeeded: Int)] = [
+        ("Better Prompts", 100, 25),
+        ("Mechanical Keyboard", 1_000, 100),
+        ("System Prompt Mastery", 25_000, 300),
+        ("10x Engineer Energy", 500_000, 800),
+        ("Ship on Fridays", 20_000_000, 2_000),
+    ]
+
+    static let ipoThreshold = 1e9
+}
+
+struct UpgradeOffer: Identifiable {
+    let id: String
+    let emoji: String
+    let name: String
+    let detail: String
+    let cost: Double
+}
+
+enum Perk: String, CaseIterable, Identifiable {
+    case overclock, angel, ghostwriter, goldenCache
+    var id: String { rawValue }
+    var emoji: String {
+        switch self {
+        case .overclock: return "⚡"
+        case .angel: return "😇"
+        case .ghostwriter: return "👻"
+        case .goldenCache: return "🏆"
+        }
+    }
+    var name: String {
+        switch self {
+        case .overclock: return "Overclock"
+        case .angel: return "Angel Investor"
+        case .ghostwriter: return "Ghostwriter"
+        case .goldenCache: return "Golden Cache"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .overclock: return "x2 income for 10 minutes"
+        case .angel: return "Instantly earn 30 minutes of income"
+        case .ghostwriter: return "Auto-ships 10 features/sec for 5 minutes"
+        case .goldenCache: return "+10% income forever (stacks)"
+        }
+    }
+}
+
+// MARK: - Saved state
+
+struct GameState: Codable {
+    var cash: Double = 0
+    var runEarned: Double = 0          // since the last IPO
+    var lifetimeEarned: Double = 0
+    var owned: [Int] = Array(repeating: 0, count: GameContent.buildings.count)
+    var upgrades: Set<String> = []
+    var clicks: Int = 0
+    var burnSpent: Double = 0
+    var goldenCacheLevel: Int = 0
+    var shares: Int = 0
+    var ipos: Int = 0
+    var overclockUntil: Date?
+    var ghostUntil: Date?
+    var frenzyUntil: Date?
+    var lastSaved = Date()
+}
+
+struct GoldenToken: Identifiable {
+    let id = UUID()
+    let x: Double   // 0...1 of the play area
+    let y: Double
+    let expires: Date
+}
+
+// MARK: - Model
+
+@MainActor
+final class GameModel: ObservableObject {
+    @Published var s = GameState()
+    @Published var toast: String?
+    @Published var golden: GoldenToken?
+    @Published var buyQty = 1          // 1, 10, or 0 for max
+
+    /// Real Claude usage, fed from UsageStore.
+    @Published var todayBurn = 0.0
+    @Published var allTimeBurn = 0.0
+
+    private var timer: Timer?
+    private var usageSub: AnyCancellable?
+
+    /// Follow real Claude usage, also while the game window is closed.
+    func bind(to store: UsageStore) {
+        guard usageSub == nil else { return }
+        usageSub = store.$snap.sink { [weak self] snap in
+            self?.todayBurn = snap.todayCost
+            self?.allTimeBurn = snap.allTime
+        }
+    }
+    private var lastTick = Date()
+    private var nextGolden = Date().addingTimeInterval(45)
+    private var lastSave = Date()
+    private var toastClear: DispatchWorkItem?
+
+    private static var saveURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/TokenTreasury/game.json")
+    }
+
+    init() {
+        load()
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.save() }
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+
+    // MARK: Multipliers
+
+    /// Today's real Claude spend hypes the company: +1% income per $1 burned today.
+    var hype: Double { 1 + todayBurn / 100 }
+    /// Burn credits: $1 of real API-equivalent usage, ever, = 1 credit.
+    var burnAvailable: Double { max(0, allTimeBurn - s.burnSpent) }
+    var overclocked: Bool { (s.overclockUntil ?? .distantPast) > Date() }
+    var frenzy: Bool { (s.frenzyUntil ?? .distantPast) > Date() }
+    var ghosting: Bool { (s.ghostUntil ?? .distantPast) > Date() }
+
+    var permanentMultiplier: Double {
+        (1 + 0.02 * Double(s.shares)) * (1 + 0.10 * Double(s.goldenCacheLevel))
+    }
+    var multiplier: Double {
+        permanentMultiplier * hype * (overclocked ? 2 : 1) * (frenzy ? 7 : 1)
+    }
+
+    func tierCount(_ i: Int) -> Int {
+        GameContent.tierThresholds.indices.filter { s.upgrades.contains("b\(i)-\($0)") }.count
+    }
+    func rate(of i: Int) -> Double {
+        GameContent.buildings[i].baseRate * pow(2, Double(tierCount(i)))
+    }
+    var baseIncome: Double {
+        GameContent.buildings.indices.reduce(0) { $0 + rate(of: $1) * Double(s.owned[$1]) }
+    }
+    var income: Double { baseIncome * multiplier }
+
+    var clickUpgradeCount: Int {
+        GameContent.clickUpgrades.indices.filter { s.upgrades.contains("c\($0)") }.count
+    }
+    var clickValue: Double {
+        let n = Double(clickUpgradeCount)
+        return pow(2, n) * permanentMultiplier * hype * (frenzy ? 7 : 1) + income * 0.01 * n
+    }
+
+    // MARK: Buying
+
+    func cost(of i: Int, qty: Int) -> Double {
+        let b = GameContent.buildings[i]
+        let g = GameContent.costGrowth
+        let start = b.baseCost * pow(g, Double(s.owned[i]))
+        return start * (pow(g, Double(qty)) - 1) / (g - 1)
+    }
+
+    func maxAffordable(_ i: Int) -> Int {
+        let b = GameContent.buildings[i]
+        let g = GameContent.costGrowth
+        let start = b.baseCost * pow(g, Double(s.owned[i]))
+        let n = floor(log(s.cash * (g - 1) / start + 1) / log(g))
+        return max(0, Int(n))
+    }
+
+    func quantity(for i: Int) -> Int {
+        buyQty == 0 ? max(1, maxAffordable(i)) : buyQty
+    }
+
+    func buy(_ i: Int) {
+        let q = quantity(for: i)
+        let c = cost(of: i, qty: q)
+        guard s.cash >= c else { return }
+        s.cash -= c
+        s.owned[i] += q
+        if s.owned[i] == q { say("\(GameContent.buildings[i].emoji) First \(GameContent.buildings[i].name) hired!") }
+    }
+
+    func isUnlocked(_ i: Int) -> Bool {
+        i == 0 || s.owned[i - 1] > 0 || s.owned[i] > 0
+    }
+
+    var upgradeOffers: [UpgradeOffer] {
+        var out: [UpgradeOffer] = []
+        for (i, b) in GameContent.buildings.enumerated() {
+            for (t, need) in GameContent.tierThresholds.enumerated()
+            where s.owned[i] >= need && !s.upgrades.contains("b\(i)-\(t)") {
+                out.append(UpgradeOffer(id: "b\(i)-\(t)", emoji: b.emoji,
+                                        name: "\(GameContent.tierNames[t]) \(b.name)s",
+                                        detail: "\(b.name) income x2",
+                                        cost: b.baseCost * GameContent.tierCostFactor[t]))
+                break   // one tier at a time per building
+            }
+        }
+        for (c, u) in GameContent.clickUpgrades.enumerated()
+        where s.clicks >= u.clicksNeeded && !s.upgrades.contains("c\(c)") {
+            out.append(UpgradeOffer(id: "c\(c)", emoji: "👆", name: u.name,
+                                    detail: "Shipping x2, +1% of income per ship", cost: u.cost))
+            break
+        }
+        return out.sorted { $0.cost < $1.cost }
+    }
+
+    func buyUpgrade(_ u: UpgradeOffer) {
+        guard s.cash >= u.cost, !s.upgrades.contains(u.id) else { return }
+        s.cash -= u.cost
+        s.upgrades.insert(u.id)
+        say("\(u.emoji) \(u.name) unlocked")
+    }
+
+    // MARK: Clicking
+
+    @discardableResult
+    func ship() -> Double {
+        let v = clickValue
+        earn(v)
+        s.clicks += 1
+        return v
+    }
+
+    // MARK: Perks (paid with real-usage Burn credits)
+
+    func perkCost(_ p: Perk) -> Double {
+        switch p {
+        case .overclock: return 5
+        case .angel: return 10
+        case .ghostwriter: return 8
+        case .goldenCache: return 20 * Double(s.goldenCacheLevel + 1)
+        }
+    }
+
+    func usePerk(_ p: Perk) {
+        let c = perkCost(p)
+        guard burnAvailable >= c else { return }
+        s.burnSpent += c
+        let now = Date()
+        switch p {
+        case .overclock:
+            s.overclockUntil = max(s.overclockUntil ?? now, now).addingTimeInterval(600)
+            say("⚡ Overclocked! x2 income for 10 minutes")
+        case .angel:
+            let gift = max(income * 1800, 100)
+            earn(gift)
+            say("😇 An angel invested \(Fmt.big(gift))")
+        case .ghostwriter:
+            s.ghostUntil = max(s.ghostUntil ?? now, now).addingTimeInterval(300)
+            say("👻 Ghostwriter on duty for 5 minutes")
+        case .goldenCache:
+            s.goldenCacheLevel += 1
+            say("🏆 Golden Cache level \(s.goldenCacheLevel): +\(s.goldenCacheLevel * 10)% income forever")
+        }
+    }
+
+    // MARK: IPO (prestige)
+
+    var ipoShares: Int { Int(floor(10 * (s.runEarned / GameContent.ipoThreshold).squareRoot())) }
+    var canIPO: Bool { s.runEarned >= GameContent.ipoThreshold }
+
+    func ipo() {
+        guard canIPO else { return }
+        let gained = ipoShares
+        let keep = s
+        s = GameState()
+        s.shares = keep.shares + gained
+        s.ipos = keep.ipos + 1
+        s.lifetimeEarned = keep.lifetimeEarned
+        s.burnSpent = keep.burnSpent
+        s.goldenCacheLevel = keep.goldenCacheLevel
+        s.clicks = keep.clicks
+        say("🔔 IPO #\(s.ipos)! +\(gained) shares (+\(gained * 2)% income forever)")
+        save()
+    }
+
+    // MARK: Golden token
+
+    func catchGolden() {
+        guard golden != nil else { return }
+        golden = nil
+        if Bool.random() {
+            s.frenzyUntil = Date().addingTimeInterval(30)
+            say("🪙 Golden token! FRENZY: x7 everything for 30s")
+        } else {
+            let gift = max(s.cash * 0.15, income * 90, 50)
+            earn(gift)
+            say("🪙 Golden token! +\(Fmt.big(gift))")
+        }
+    }
+
+    // MARK: Loop
+
+    private func earn(_ v: Double) {
+        s.cash += v
+        s.runEarned += v
+        s.lifetimeEarned += v
+    }
+
+    private func tick() {
+        let now = Date()
+        let dt = min(1, now.timeIntervalSince(lastTick))
+        lastTick = now
+        earn(income * dt)
+        if ghosting { earn(clickValue * 10 * dt) }
+
+        if let g = golden, g.expires < now { golden = nil }
+        if golden == nil && now >= nextGolden {
+            golden = GoldenToken(x: .random(in: 0.1...0.9), y: .random(in: 0.15...0.85),
+                                 expires: now.addingTimeInterval(12))
+            nextGolden = now.addingTimeInterval(.random(in: 60...180))
+        }
+        if now.timeIntervalSince(lastSave) > 10 { save() }
+    }
+
+    func say(_ text: String) {
+        toast = text
+        toastClear?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.toast = nil }
+        toastClear = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: w)
+    }
+
+    // MARK: Save / load
+
+    func save() {
+        s.lastSaved = Date()
+        lastSave = Date()
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        let url = Self.saveURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? enc.encode(s).write(to: url, options: .atomic)
+    }
+
+    private func load() {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: Self.saveURL),
+              var st = try? dec.decode(GameState.self, from: data) else { return }
+        if st.owned.count < GameContent.buildings.count {
+            st.owned += Array(repeating: 0, count: GameContent.buildings.count - st.owned.count)
+        }
+        s = st
+        // Offline earnings: half speed, up to 12 hours, permanent bonuses only.
+        let away = min(12 * 3600, Date().timeIntervalSince(st.lastSaved))
+        let offline = baseIncome * permanentMultiplier * away * 0.5
+        if away > 60 && offline > 0 {
+            earn(offline)
+            say("💤 While you were away: +\(Fmt.big(offline))")
+        }
+    }
+
+    func resetEverything() {
+        s = GameState()
+        save()
+        say("Fresh start. The tokens remember nothing.")
+    }
+}
+
+extension Fmt {
+    /// $1.23M style for idle-game sized numbers.
+    static func big(_ v: Double, dollar: Bool = true) -> String {
+        let units: [(Double, String)] = [(1e33, "Dc"), (1e30, "No"), (1e27, "Oc"), (1e24, "Sp"), (1e21, "Sx"),
+                                         (1e18, "Qi"), (1e15, "Qa"), (1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")]
+        let p = dollar ? "$" : ""
+        for (n, u) in units where abs(v) >= n {
+            return p + String(format: "%.2f", v / n) + u
+        }
+        return p + (v < 100 ? String(format: "%.1f", v) : String(format: "%.0f", v))
+    }
+}

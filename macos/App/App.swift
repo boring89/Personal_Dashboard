@@ -5,6 +5,7 @@ import SwiftUI
 @main
 struct TokenTreasuryApp: App {
     @StateObject private var store = UsageStore()
+    @StateObject private var game = GameModel()
 
     init() {
         // `TokenTreasury --print` prints today's numbers and exits (for checks).
@@ -29,12 +30,35 @@ struct TokenTreasuryApp: App {
         MenuBarExtra {
             TreasuryView()
                 .environmentObject(store)
+                .environmentObject(game)
         } label: {
             // Menu bar shows today's burn.
-            Text(store.loading ? "◆ …" : "◆ " + Fmt.usd(store.snap.todayCost))
-                .monospacedDigit()
+            MenuBarLabel(text: store.loading ? "◆ …" : "◆ " + Fmt.usd(store.snap.todayCost))
+                .onAppear { game.bind(to: store) }
         }
         .menuBarExtraStyle(.window)
+
+        Window("Token Tycoon", id: "game") {
+            GameView()
+                .environmentObject(store)
+                .environmentObject(game)
+        }
+        .defaultSize(width: 1080, height: 720)
+        // Don't pop the game open at login.
+        .defaultLaunchBehavior(.suppressed)
+    }
+}
+
+/// The menu bar title. Also opens the game at launch with `--open-game` (for testing).
+struct MenuBarLabel: View {
+    let text: String
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Text(text)
+            .monospacedDigit()
+            .onAppear {
+                if CommandLine.arguments.contains("--open-game") { openWindow(id: "game") }
+            }
     }
 }
 
@@ -44,6 +68,8 @@ struct TreasuryView: View {
     @EnvironmentObject var store: UsageStore
     @AppStorage("plan") private var planID = "max5"
     @State private var launchAtLogin = LoginItem.isEnabled
+    @Environment(\.openWindow) private var openWindow
+    @EnvironmentObject var game: GameModel
     @AppStorage("webURL") private var webURL = "https://boring89.github.io/Personal_Dashboard/"
 
     private var s: Snapshot { store.snap }
@@ -60,6 +86,7 @@ struct TreasuryView: View {
             }
             chart
             planCard
+            playButton
             footer
         }
         .padding(16)
@@ -246,6 +273,27 @@ struct TreasuryView: View {
             Label2(text: k)
             Text(v).font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
         }
+    }
+
+    private var playButton: some View {
+        Button {
+            openWindow(id: "game")
+            NSApp.activate(ignoringOtherApps: true)
+        } label: {
+            HStack {
+                Text("🎮")
+                Text("Play Token Tycoon").fontWeight(.semibold)
+                Spacer()
+                Text(Fmt.big(game.s.cash)).monospacedDigit()
+                Text("+" + Fmt.big(game.income) + "/s").monospacedDigit().foregroundStyle(Gold.secondary)
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(.white)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Gold.mid.opacity(0.10)))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Gold.border))
+        }
+        .buttonStyle(.plain)
     }
 
     private var footer: some View {
