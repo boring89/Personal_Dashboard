@@ -18,6 +18,11 @@ struct TokenTreasuryApp: App {
                          s.projectedMonth, s.allTime, Date().timeIntervalSince(t0)))
             exit(0)
         }
+        if CommandLine.arguments.contains("--login-status") {
+            print("login item: " + LoginItem.statusText)
+            exit(0)
+        }
+        LoginItem.enableOnFirstRun()
     }
 
     var body: some Scene {
@@ -38,6 +43,7 @@ struct TokenTreasuryApp: App {
 struct TreasuryView: View {
     @EnvironmentObject var store: UsageStore
     @AppStorage("plan") private var planID = "max5"
+    @State private var launchAtLogin = LoginItem.isEnabled
     @AppStorage("webURL") private var webURL = "https://boring89.github.io/Personal_Dashboard/"
 
     private var s: Snapshot { store.snap }
@@ -248,7 +254,13 @@ struct TreasuryView: View {
                 if let url = URL(string: webURL) { NSWorkspace.shared.open(url) }
             }
             Spacer()
+            Toggle("Open at login", isOn: Binding(
+                get: { launchAtLogin },
+                set: { LoginItem.set($0); launchAtLogin = LoginItem.isEnabled }))
+                .toggleStyle(.checkbox)
+                .tint(Gold.mid)
             Button("Quit") { NSApp.terminate(nil) }
+                .padding(.leading, 8)
         }
         .buttonStyle(.borderless)
         .font(.system(size: 12))

@@ -10,7 +10,7 @@ APP=build/dd/Build/Products/Release/TokenTreasury.app
 echo "Built $(pwd)/$APP"
 if [ "$1" = "install" ]; then
   mkdir -p "$HOME/Applications"
-  pkill -x TokenTreasury 2>/dev/null || true
+  pkill -x TokenTreasury 2>/dev/null && sleep 1 || true
   rm -rf "$HOME/Applications/TokenTreasury.app"
   cp -R "$APP" "$HOME/Applications/"
   # Register the app so macOS finds its widget.
