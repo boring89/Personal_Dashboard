@@ -458,7 +458,11 @@ final class GameModel: ObservableObject {
     }
 
     func resetEverything() {
+        // Burn credits come from real usage: what was spent stays spent,
+        // otherwise a reset would hand every credit back.
+        let spent = s.burnSpent
         s = GameState()
+        s.burnSpent = spent
         save()
         say("Fresh start. The tokens remember nothing.")
     }

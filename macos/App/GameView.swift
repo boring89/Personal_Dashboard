@@ -74,7 +74,7 @@ struct GameView: View {
         .confirmationDialog("Erase all progress?", isPresented: $confirmReset) {
             Button("Erase everything", role: .destructive) { game.resetEverything() }
         } message: {
-            Text("Cash, buildings, upgrades and shares go back to zero. Burn credits you have already spent stay spent.")
+            Text("Cash, buildings, upgrades, shares and achievements go back to zero. Burn credits you have already spent stay spent.")
         }
     }
 
