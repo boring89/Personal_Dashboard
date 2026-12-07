@@ -5,7 +5,10 @@ import SwiftUI
 @main
 struct TokenTreasuryApp: App {
     @StateObject private var store = UsageStore()
-    @StateObject private var game = GameModel()
+    /// Not a @StateObject on purpose: the App body would then re-evaluate (and
+    /// relayout the menu bar) on every game tick. Only the views that show the
+    /// game observe it.
+    private let game = GameModel.shared
 
     init() {
         // `TokenTreasury --print` prints today's numbers and exits (for checks).

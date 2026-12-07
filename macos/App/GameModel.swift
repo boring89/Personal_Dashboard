@@ -150,8 +150,11 @@ final class GameModel: ObservableObject {
     @Published var todayBurn = 0.0
     @Published var allTimeBurn = 0.0
     @Published var todayTokens = 0
-    /// True while the game window is open.
-    @Published var isPlaying = false
+    /// True while the game window is open. Closed, the game ticks once a
+    /// second instead of five times, and nothing is drawn.
+    @Published var isPlaying = false {
+        didSet { if isPlaying != oldValue { startTimer() } }
+    }
     @Published var lastUnlocked: String?
     private(set) var burstClicks = 0
     private var clickTimes: [Date] = []
@@ -179,14 +182,24 @@ final class GameModel: ObservableObject {
             .appendingPathComponent("Library/Application Support/TokenTreasury/game.json")
     }
 
-    init() {
+    static let shared = GameModel()
+
+    private func startTimer() {
+        timer?.invalidate()
+        let t = Timer(timeInterval: isPlaying ? 0.2 : 1.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
+        t.tolerance = isPlaying ? 0.03 : 0.5   // let macOS batch wakeups
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private init() {
         load()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.save() }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
+        startTimer()
     }
 
     // MARK: Multipliers
@@ -386,13 +399,15 @@ final class GameModel: ObservableObject {
 
     private func tick() {
         let now = Date()
-        let dt = min(1, now.timeIntervalSince(lastTick))
+        let dt = min(5, now.timeIntervalSince(lastTick))   // the closed-window tick can run late
         lastTick = now
         earn(income * dt)
         if ghosting { earn(clickValue * 10 * dt) }
 
         if let g = golden, g.expires < now { golden = nil }
-        if golden == nil && now >= nextGolden {
+        if !isPlaying {
+            golden = nil
+        } else if golden == nil && now >= nextGolden {
             golden = GoldenToken(x: .random(in: 0.1...0.9), y: .random(in: 0.15...0.85),
                                  expires: now.addingTimeInterval(12))
             nextGolden = now.addingTimeInterval(.random(in: 60...180))
