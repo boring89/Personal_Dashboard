@@ -6,6 +6,8 @@ struct Achievement: Identifiable {
         case shipping = "Shipping"
         case money = "Money"
         case empire = "Empire"
+        case tank = "Token Tank"
+        case daily = "Daily Grind"
         case luck = "Luck & Perks"
         case wallStreet = "Wall Street"
         case realBurn = "Real Burn"
@@ -21,7 +23,7 @@ struct Achievement: Identifiable {
     let check: @MainActor (GameModel) -> Bool
 }
 
-/// Each unlocked achievement adds +1% income, forever (survives IPOs).
+/// Each unlocked achievement adds +1% token value, forever (survives IPOs).
 enum Achievements {
     static let bonusEach = 0.01
 
@@ -59,8 +61,36 @@ enum Achievements {
             // Luck & perks
             A(id: "gold1", emoji: "🪙", name: "Lucky Penny", detail: "Catch a golden token", category: .luck) { $0.s.goldenCaught >= 1 },
             A(id: "gold25", emoji: "⛏️", name: "Gold Rush", detail: "Catch 25 golden tokens", category: .luck) { $0.s.goldenCaught >= 25 },
-            A(id: "perk1", emoji: "💎", name: "Burn Baby Burn", detail: "Spend Burn credits on a perk", category: .luck) { $0.s.perksUsed >= 1 || $0.s.burnSpent > 0 },
-            A(id: "cache5", emoji: "🏆", name: "Cache Money", detail: "Reach Golden Cache level 5", category: .luck) { $0.s.goldenCacheLevel >= 5 },
+            A(id: "perk1", emoji: "💎", name: "Burn Baby Burn", detail: "Spend Burn credits on a perk", category: .luck) { $0.s.perksUsed >= 1 },
+            A(id: "cache5", emoji: "🏆", name: "Cache Money", detail: "Research Golden Cache to level 5", category: .luck) { $0.level("cache") >= 5 },
+            A(id: "event1", emoji: "🎲", name: "Plot Twist", detail: "Answer a random event", category: .luck) { $0.s.eventsSeen >= 1 },
+            A(id: "event25", emoji: "🎭", name: "Seen It All", detail: "Live through 25 random events", category: .luck) { $0.s.eventsSeen >= 25 },
+            A(id: "lab1", emoji: "🧪", name: "Lab Rat", detail: "Finish your first research", category: .luck) { !$0.s.research.isEmpty },
+            A(id: "laball", emoji: "🧬", name: "Mad Scientist", detail: "Max out every research that has a maximum", category: .luck) { m in
+                Research.all.allSatisfy { $0.maxLevel == nil || m.researchMaxed($0) }
+            },
+
+            // Token tank
+            A(id: "proc1m", emoji: "⚙️", name: "Tokenizer", detail: "Process 1M tokens", category: .tank) { $0.s.lifetimeProcessed >= 1e6 },
+            A(id: "proc100m", emoji: "🏗️", name: "Pipeline", detail: "Process 100M tokens", category: .tank) { $0.s.lifetimeProcessed >= 1e8 },
+            A(id: "proc10b", emoji: "🌊", name: "Token Ocean", detail: "Process 10B tokens", category: .tank) { $0.s.lifetimeProcessed >= 1e10 },
+            A(id: "refine5", emoji: "💠", name: "Refined Taste", detail: "Refine any lane to level 5", category: .tank) { $0.s.refine.contains { $0 >= 5 } },
+            A(id: "refineall", emoji: "🔱", name: "Triple Distilled", detail: "Refine all three lanes to level 3", category: .tank) { $0.s.refine.allSatisfy { $0 >= 3 } },
+            A(id: "thru10k", emoji: "🚿", name: "Firehose", detail: "Reach 10K tokens/sec of throughput", category: .tank) { $0.throughput >= 1e4 },
+            A(id: "dry", emoji: "🏜️", name: "Bone Dry", detail: "Empty the tank completely with 10+ buildings", category: .tank) { m in
+                m.tankTokens < 1 && m.s.owned.reduce(0, +) >= 10
+            },
+            A(id: "synth100", emoji: "🛸", name: "Self-Sufficient", detail: "Distill 100% of your 7-day average as synthetic data", category: .tank) { $0.syntheticFraction >= 1 },
+
+            // Daily grind
+            A(id: "contract1", emoji: "📜", name: "Signed", detail: "Complete a daily contract", category: .daily) { $0.s.contractsDone >= 1 },
+            A(id: "contract25", emoji: "🗂️", name: "Contractor", detail: "Complete 25 daily contracts", category: .daily) { $0.s.contractsDone >= 25 },
+            A(id: "contract100", emoji: "🏛️", name: "Government Work", detail: "Complete 100 daily contracts", category: .daily) { $0.s.contractsDone >= 100 },
+            A(id: "rush1", emoji: "🔥", name: "Rush Hour", detail: "Trigger Rush Hour with real Claude usage", category: .daily) { $0.s.rushSeconds > 0 },
+            A(id: "rush10h", emoji: "🌋", name: "Always On Fire", detail: "Spend 10 hours in Rush Hour", category: .daily) { $0.s.rushSeconds >= 36_000 },
+            A(id: "streak3", emoji: "📅", name: "Habit", detail: "Use Claude 3 days in a row", category: .daily) { $0.streak >= 3 },
+            A(id: "streak10", emoji: "🗓️", name: "Ten Day Streak", detail: "Use Claude 10 days in a row", category: .daily) { $0.streak >= 10 },
+            A(id: "polyglot", emoji: "🎼", name: "Model Polyglot", detail: "Feed the tank tokens from 3 Claude model families", category: .daily) { $0.s.families.count >= 3 },
 
             // Wall Street
             A(id: "ipo1", emoji: "🔔", name: "Ring the Bell", detail: "IPO once", category: .wallStreet) { $0.s.ipos >= 1 },
@@ -82,6 +112,9 @@ enum Achievements {
             },
             A(id: "carpal", emoji: "🫠", name: "Carpal Tunnel", detail: "Ship 15 features within 2 seconds", category: .secret, hidden: true) { $0.burstClicks >= 15 },
             A(id: "whammy", emoji: "🎰", name: "Double Whammy", detail: "Have Frenzy and Overclock running at once", category: .secret, hidden: true) { $0.frenzy && $0.overclocked },
+            A(id: "spill", emoji: "🌧️", name: "Should Have Built a Vault", detail: "Spill 100M tokens out of a full tank", category: .secret, hidden: true) {
+                $0.s.lifetimeSpilled >= 1e8
+            },
             A(id: "broke", emoji: "🫗", name: "Burn Rate", detail: "Spend down to under $1 with at least 50 things owned", category: .secret, hidden: true) { m in
                 m.s.cash < 1 && m.s.owned.reduce(0, +) >= 50
             },
@@ -104,11 +137,11 @@ extension GameModel {
             newly.append(a)
         }
         guard let first = newly.first else { return }
-        NSSound(named: "Glass")?.play()
+        play("Glass")
         if newly.count == 1 {
-            say("\(first.emoji) Achievement unlocked: \(first.name)  ·  +1% income")
+            say("\(first.emoji) Achievement unlocked: \(first.name)  ·  +1% value")
         } else {
-            say("\(first.emoji) \(newly.count) achievements unlocked!  ·  +\(newly.count)% income")
+            say("\(first.emoji) \(newly.count) achievements unlocked!  ·  +\(newly.count)% value")
         }
         lastUnlocked = first.id
     }

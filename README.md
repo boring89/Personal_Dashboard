@@ -50,6 +50,27 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000.
 
+## Token Tycoon (macOS app)
+
+`macos/` holds a menu bar app (`macos/build.sh install`) with a desktop
+widget and an idle game driven by real usage:
+
+- Every Claude request pours its tokens into a **token tank** in three
+  lanes: fresh output, context (input + cache writes) and cache reads.
+  Each token sells for its API price per million tokens (an Opus output
+  token: $20).
+- Buildings add **throughput** (tokens sold per second, most valuable lane
+  first), **tank space** (overflow spills the cheapest tokens),
+  **synthetic data** (a share of your 7-day average, for quiet days) or
+  **value**. Lanes can be refined for higher prices.
+- Real usage also drives **Rush Hour** (x2 while you spend $1+ in 10
+  minutes), a **streak** bonus, **daily contracts**, and **Burn credits**
+  ($1 of usage = 1 credit) for perks and permanent research.
+- IPOs reset the empire for shares owed on the cube root of lifetime
+  earnings, which keeps months of play from running away.
+  `python3 macos/tools/balance_sim.py` replays your real usage for a year
+  to check the pacing.
+
 ## Caveats
 
 - This is an **estimate** of API-equivalent cost. Subscription plans (Pro / Max) are billed

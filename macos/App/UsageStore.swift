@@ -8,8 +8,25 @@ struct DayPoint: Identifiable {
     var id: Date { day }
 }
 
+/// One real request, as the game ingests it: tokens per lane and their
+/// real API cost in dollars.
+struct FeedItem: Identifiable {
+    let id: String
+    let date: Date
+    let model: String
+    let output: Int
+    let context: Int      // fresh input + cache writes
+    let cached: Int       // cache reads
+    let costOutput: Double
+    let costContext: Double
+    let costCached: Double
+    var cost: Double { costOutput + costContext + costCached }
+    var tokens: Int { output + context + cached }
+}
+
 struct Snapshot {
     var todayCost = 0.0
+    var todayInput = 0
     var todayTokens = 0
     var todayRequests = 0
     var todayOutput = 0
@@ -25,6 +42,16 @@ struct Snapshot {
     var recent: [DayPoint] = []            // last 14 days, oldest first
     var hourly: [Double] = Array(repeating: 0, count: 24)
     var updated = Date()
+    /// Requests from the last 36 hours, oldest first (the game's intake).
+    var feed: [FeedItem] = []
+    /// Real cost of the last 10 minutes (Rush Hour).
+    var last10MinCost = 0.0
+    /// 7-day averages: tokens and real $ per second per lane (output,
+    /// context, cached), and per-day output tokens and requests.
+    var avgLaneTokens: [Double] = [0, 0, 0]
+    var avgLaneCost: [Double] = [0, 0, 0]
+    var avgDailyOutput = 0.0
+    var avgDailyRequests = 0.0
 }
 
 @MainActor
@@ -110,8 +137,27 @@ final class UsageStore: ObservableObject {
         for e in entries {
             let key = fmt.string(from: e.date)
             daily[key, default: 0] += e.cost
+            if now.timeIntervalSince(e.date) < 36 * 3600 {
+                s.feed.append(FeedItem(id: e.id, date: e.date, model: e.model, output: e.output,
+                                       context: e.input + e.cacheWrite, cached: e.cacheRead,
+                                       costOutput: e.costOutput, costContext: e.costInput + e.costWrite,
+                                       costCached: e.costRead))
+                if now.timeIntervalSince(e.date) < 600 { s.last10MinCost += e.cost }
+            }
+            if now.timeIntervalSince(e.date) < 7 * 86400 {
+                let k = 1.0 / (7 * 86400)
+                s.avgLaneTokens[0] += Double(e.output) * k
+                s.avgLaneTokens[1] += Double(e.input + e.cacheWrite) * k
+                s.avgLaneTokens[2] += Double(e.cacheRead) * k
+                s.avgLaneCost[0] += e.costOutput * k
+                s.avgLaneCost[1] += (e.costInput + e.costWrite) * k
+                s.avgLaneCost[2] += e.costRead * k
+                s.avgDailyOutput += Double(e.output) / 7
+                s.avgDailyRequests += 1.0 / 7
+            }
             if key == todayKey {
                 s.todayCost += e.cost
+                s.todayInput += e.input
                 s.todayTokens += e.tokens
                 s.todayRequests += 1
                 s.todayOutput += e.output
@@ -120,6 +166,7 @@ final class UsageStore: ObservableObject {
                 s.hourly[cal.component(.hour, from: e.date)] += e.cost
             }
         }
+        s.feed.sort { $0.date < $1.date }
         // Older exported days fill in what the logs no longer have.
         for (k, v) in history where daily[k] == nil { daily[k] = v }
 

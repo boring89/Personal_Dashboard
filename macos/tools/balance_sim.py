@@ -1,140 +1,255 @@
 #!/usr/bin/env python3
-"""Simulate Token Tycoon's economy to check pacing.
+"""Simulate Token Tycoon's reservoir economy against real Claude usage.
 
-A greedy player buys whatever pays back fastest (building or x2 upgrade),
-clicks a little, and optionally spends Burn credits on perks. Prints when
-each building is first bought and when the first IPO becomes possible.
-`--long` instead plays months of real-time: the app earns 24/7 from the
-menu bar, the player checks in a few times a day, buys greedily, catches
-golden tokens and IPOs whenever it pays at least 25% more shares. It checks
-that nothing runs away (shares, income, cash) over a year or two.
-Keep the constants in step with GameModel.swift / Achievements.swift.
+Real requests (from ~/.claude/projects, or a cached stream.json) flow into
+the token tank as three lanes: fresh output, context (input + cache writes)
+and cache reads, each worth its real API price per *million* tokens in
+in-game dollars (an Opus output token sells for ~$20). Buildings drain the
+tank at a throughput in tokens/sec, most valuable lane first; the tank
+overflows lowest-value-first. The real stream is replayed on a loop for as
+many days as asked.
+
+A greedy player checks in (every minute for the first 3 hours, then a few
+times a day), buys whatever pays back fastest, refines lanes, spends Burn
+credits on research and IPOs when it pays 25% more shares.
+
+    python3 tools/balance_sim.py                 # first week, then 1 year
+    python3 tools/balance_sim.py --days 730      # longer
+Keep the constants in step with GameModel.swift.
 """
-import argparse, math
+import argparse, glob, json, math, os, sys
 
-B = [  # name, base cost, base rate
-    ("Prompt Monkey", 15, 0.1), ("Junior Agent", 180, 1), ("GPU Rack", 2_500, 8),
-    ("Cache Vault", 35_000, 47), ("Data Center", 500_000, 260), ("Fusion Plant", 7_500_000, 1_400),
-    ("Orbital Cluster", 120_000_000, 7_800), ("Dyson Cloud", 2_000_000_000, 44_000),
+SCALE = 1e6                      # in-game $ per real API $
+LANES = ("output", "context", "cache")
+
+# name, kind, base cost, effect per unit
+BUILDINGS = [
+    ("Prompt Monkey",   "thru", 500,         0.25),
+    ("Junior Agent",    "thru", 8_000,       2.5),
+    ("GPU Rack",        "thru", 250_000,     25),
+    ("Cache Vault",     "cap",  200_000,     2_000_000),
+    ("Data Center",     "thru", 10_000_000,  300),
+    ("Fusion Plant",    "thru", 400_000_000, 4_000),
+    ("Orbital Cluster", "syn",  1e9,         0.02),   # +2% of 7-day average inflow
+    ("Dyson Cloud",     "val",  3e10,        0.10),   # +10% value
 ]
-PERK_COST = lambda k, n: {"overclock": 10, "angel": 15 * 1.3 ** n, "cache": 25 * 1.6 ** n}[k]
+BASE_SYN = 0.05          # synthetic data everyone has: 5% of the 7-day average
 GROWTH = 1.15
 TIERS = [10, 25, 50, 100, 150, 200]
 TIER_COST = [10, 50, 500, 5_000, 50_000, 500_000]
-IPO = 1e11
+BASE_CAP = 2_000_000
+REFINE_BASE = {"output": 20_000, "context": 200_000, "cache": 2_000_000}
+REFINE_GROWTH = 10       # each refine level: lane value x1.5, cost x10
+IPO = 5e9                # lifetime earnings for the first 10 shares
+SHARE_BONUS = 0.03
+SYN_CAP = 1.0
 
-def fmt_t(s):
-    h, m = divmod(int(s) // 60, 60)
-    return f"{h}h{m:02d}m"
 
-def run(hype, clicks_per_sec, burn_per_day, start_burn, perks, hours, quiet=False, cfg=None):
-    cfg = cfg or {}
-    b = cfg.get("buildings", B); growth = cfg.get("growth", GROWTH)
-    tier_cost = cfg.get("tier_cost", TIER_COST); ipo = cfg.get("ipo", IPO)
-    perk_cost = cfg.get("perk_cost")
-    n = len(b)
-    owned = [0] * n; tiers = [0] * n
-    cash = earned = 0.0; t = 0.0; dt = 1.0
-    burn = start_burn; overclock_until = -1; cache_lv = 0; angel_uses = 0
-    first = {}; ipo_t = None
-    while t < hours * 3600:
-        mult = hype * (1 + 0.1 * cache_lv) * (1 + 0.005 * len(first)) * (2 if t < overclock_until else 1)
-        rates = [b[i][2] * 2 ** tiers[i] for i in range(n)]
-        inc = sum(rates[i] * owned[i] for i in range(n)) * mult
-        click = clicks_per_sec * (1 + inc * 0.0)  # clicks matter early only
-        cash += (inc + click) * dt; earned += (inc + click) * dt
-        burn += burn_per_day / 86400 * dt
-        if perks and perk_cost:
-            oc = perk_cost("overclock", 0)
-            if t >= overclock_until and burn >= oc and inc > 0:
-                burn -= oc; overclock_until = t + 600
-            gc = perk_cost("cache", cache_lv)
-            if burn >= gc + oc:
-                burn -= gc; cache_lv += 1
-            ac = perk_cost("angel", angel_uses)
-            if burn >= ac + gc and inc > 0:
-                burn -= ac; angel_uses += 1; g = inc * 1800; cash += g; earned += g
-        # greedy buying
+def load_stream():
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, os.path.join(here, "..", "..", "scripts"))
+    import export_usage as E
+    from datetime import datetime
+    seen, rows = set(), []
+    for path in glob.glob(os.path.expanduser("~/.claude/projects/**/*.jsonl"), recursive=True):
+        for line in open(path, encoding="utf-8", errors="replace"):
+            if '"usage"' not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            msg = rec.get("message")
+            if not isinstance(msg, dict) or not msg.get("usage") or not (msg.get("model") or "").startswith("claude-"):
+                continue
+            key = (msg.get("id"), rec.get("requestId"))
+            if key in seen or not rec.get("timestamp"):
+                continue
+            seen.add(key)
+            u = msg["usage"]
+            ci, co, cw, cr = E.cost_of(msg["model"], u)
+            t = datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).timestamp()
+            ctx = (u.get("input_tokens") or 0) + (u.get("cache_creation_input_tokens") or 0)
+            rows.append((t, u.get("output_tokens") or 0, ctx, u.get("cache_read_input_tokens") or 0, co, ci + cw, cr))
+    rows.sort()
+    return rows
+
+
+def fmt(v):
+    for n, u in ((1e15, "Qa"), (1e12, "T"), (1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if abs(v) >= n:
+            return f"{v / n:.2f}{u}"
+    return f"{v:.1f}"
+
+
+def simulate(stream, days, report_days, quiet=False, active_hours=3, checkins=4):
+    t0 = stream[0][0]
+    span = math.ceil((stream[-1][0] - t0) / 86400) * 86400
+    n = len(BUILDINGS)
+    owned = [0] * n; tiers = [0] * n; refine = {l: 0 for l in LANES}
+    tank = {l: 0.0 for l in LANES}; tval = {l: 0.0 for l in LANES}   # tokens, value
+    cash = run_earned = life = 0.0
+    shares = ipos = 0
+    credits = 400.0; cache_lv = 0; tank_lv = 0
+    STEP = 60
+    hist = []                    # (t, real $) for rush hour
+    avg_tokens = {l: 0.0 for l in LANES}; avg_value = {l: 0.0 for l in LANES}   # per sec, 7-day EMA
+    first = {}; ipo_t = None; active_until = active_hours * 3600
+    si = 0; loop = 0
+    out = []
+
+    def lane_price(l):
+        return (tval[l] / tank[l] if tank[l] > 0 else 0) * 1.5 ** refine[l]
+
+    def eff(i):
+        return BUILDINGS[i][3] * 2 ** tiers[i]
+
+    def throughput():
+        return sum(eff(i) * owned[i] for i in range(n) if BUILDINGS[i][1] == "thru") + 0.0
+
+    def capacity():
+        return (BASE_CAP + sum(eff(i) * owned[i] for i in range(n) if BUILDINGS[i][1] == "cap")) * 1.5 ** tank_lv
+
+    def value_mult(rush):
+        dy = 1 + sum(eff(i) * owned[i] for i in range(n) if BUILDINGS[i][1] == "val")
+        return dy * (1 + SHARE_BONUS * shares) * (1 + 0.1 * cache_lv) * 1.25 * 1.25 * (2 if rush else 1)  # ach+streak
+
+    def syn_frac():
+        return min(SYN_CAP, BASE_SYN + sum(eff(i) * owned[i] for i in range(n) if BUILDINGS[i][1] == "syn"))
+
+    t = 0.0
+    income_ema = 0.0
+    while t < days * 86400:
+        # real inflow for this step
+        real_cost = 0.0
         while True:
-            best = None
-            for i in range(n):
-                if i > 0 and owned[i - 1] == 0 and owned[i] == 0: continue
-                c = b[i][1] * growth ** owned[i]
-                gain = rates[i] * mult
-                best = min(best or (1e300,), (c / gain, c, "b", i))
-                if tiers[i] < len(TIERS) and owned[i] >= TIERS[tiers[i]]:
-                    c = b[i][1] * tier_cost[tiers[i]]
-                    gain = rates[i] * owned[i] * mult
-                    best = min(best, (c / gain, c, "u", i))
-            if best is None or best[1] > cash: break
-            _, c, kind, i = best
-            cash -= c
-            if kind == "b":
-                owned[i] += 1
-                if i not in first: first[i] = t
-            else:
-                tiers[i] += 1
-        if ipo_t is None and earned >= ipo: ipo_t = t
-        t += dt if t < 3600 else 10
-        dt = 1 if t < 3600 else 10
+            row = stream[si]
+            rt = row[0] - t0 + loop * span
+            if rt >= t + STEP:
+                break
+            _, o, c, r, vo, vc, vr = row
+            for l, k, v in (("output", o, vo), ("context", c, vc), ("cache", r, vr)):
+                tank[l] += k; tval[l] += v * SCALE
+                avg_tokens[l] += k / (7 * 86400); avg_value[l] += v * SCALE / (7 * 86400)
+            real_cost += vo + vc + vr
+            si += 1
+            if si == len(stream):
+                si = 0; loop += 1
+        for l in LANES:   # EMA decay of the 7-day average
+            avg_tokens[l] *= 1 - STEP / (7 * 86400); avg_value[l] *= 1 - STEP / (7 * 86400)
+        # synthetic data
+        f = syn_frac()
+        for l in LANES:
+            tank[l] += avg_tokens[l] * f * STEP; tval[l] += avg_value[l] * f * STEP
+        hist.append((t, real_cost)); hist = [h for h in hist if h[0] > t - 600]
+        rush = sum(h[1] for h in hist) >= 1.0
+        credits += real_cost
+        # overflow: drop lowest value first
+        cap = capacity(); total = sum(tank.values())
+        for l in sorted(LANES, key=lane_price):
+            if total <= cap:
+                break
+            drop = min(tank[l], total - cap)
+            if tank[l] > 0:
+                tval[l] -= tval[l] * drop / tank[l]
+            tank[l] -= drop; total -= drop
+        # processing: the player clicks during the opening and 15 minutes per check-in
+        active = t < active_until or (t % (86400 // checkins)) < 900
+        budget = throughput() * STEP + (2 * STEP if active else 0)   # clicking early
+        vm = value_mult(rush); earned = 0.0
+        for l in sorted(LANES, key=lane_price, reverse=True):
+            if budget <= 0 or tank[l] <= 0:
+                continue
+            take = min(budget, tank[l]); p = lane_price(l)
+            earned += take * p * vm
+            tval[l] -= tval[l] * take / tank[l]; tank[l] -= take; budget -= take
+        cash += earned; run_earned += earned; life += earned
+        income_ema += (earned / STEP - income_ema) * min(1, STEP / 3600)
+
+        # player
+        check = active or (t % (86400 // checkins)) < STEP
+        if check:
+            while credits >= 25 * 1.6 ** cache_lv + 0 and (tank_lv >= 5 or credits >= 20 * 2 ** tank_lv):
+                if tank_lv < 5 and 20 * 2 ** tank_lv <= 25 * 1.6 ** cache_lv:
+                    credits -= 20 * 2 ** tank_lv; tank_lv += 1
+                else:
+                    credits -= 25 * 1.6 ** cache_lv; cache_lv += 1
+            for _ in range(2000):
+                vm = value_mult(False)
+                inc = max(income_ema, 1e-9)
+                # marginal lane: lowest-value lane that still has stock after a minute
+                backlog = [l for l in LANES if tank[l] > throughput() * 60]
+                marg_price = min((lane_price(l) for l in backlog), default=0)
+                opts = []
+                for i in range(n):
+                    if i > 0 and owned[i - 1] == 0 and owned[i] == 0:
+                        continue
+                    kind = BUILDINGS[i][1]
+                    c = BUILDINGS[i][2] * GROWTH ** owned[i]
+                    if kind == "thru":
+                        g = eff(i) * marg_price * vm
+                    elif kind == "cap":
+                        g = inc * 0.02 if sum(tank.values()) >= capacity() * 0.95 else inc * 0.001
+                    elif kind == "syn":
+                        g = (eff(i) * sum(avg_value.values()) * vm) if syn_frac() < SYN_CAP else 0
+                    else:
+                        g = inc * eff(i) / (1 + sum(eff(j) * owned[j] for j in range(n) if BUILDINGS[j][1] == "val"))
+                    if owned[i] == 0:
+                        g = max(g, inc * 0.05)   # try everything once
+                    opts.append((c / max(g, 1e-12), c, "b", i))
+                    if tiers[i] < len(TIERS) and owned[i] >= TIERS[tiers[i]]:
+                        c2 = BUILDINGS[i][2] * TIER_COST[tiers[i]]
+                        opts.append((c2 / max(g * owned[i], 1e-12), c2, "u", i))
+                for l in LANES:
+                    c = REFINE_BASE[l] * REFINE_GROWTH ** refine[l]
+                    share = 0.0
+                    # share of income from this lane ~ processed value share; approximate with tank inflow value
+                    tot = sum(avg_value.values()) or 1
+                    share = avg_value[l] / tot
+                    opts.append((c / max(inc * share * 0.5, 1e-12), c, "r", l))
+                best = min(opts)
+                if best[1] > cash:
+                    break
+                cash -= best[1]
+                if best[2] == "b":
+                    owned[best[3]] += 1
+                    first.setdefault(best[3], t)
+                elif best[2] == "u":
+                    tiers[best[3]] += 1
+                else:
+                    refine[best[3]] += 1
+            owed = int(10 * (life / IPO) ** (1 / 3)) if life > 0 else 0
+            if run_earned >= IPO and owed - shares > 0 and owed - shares >= max(10, shares * 0.25):
+                shares = owed; ipos += 1
+                if ipo_t is None:
+                    ipo_t = t
+                owned = [0] * n; tiers = [0] * n; refine = {l: 0 for l in LANES}
+                cash = 1_000.0 * shares   # IPO starter kit
+                run_earned = 0.0
+                active_until = t + 2 * 3600   # replays the opening after an IPO
+        t += STEP
+        d = t / 86400
+        if t % 86400 == 0 and int(d) in report_days:
+            out.append((int(d), shares, ipos, income_ema, cash, throughput(), capacity(), dict(refine), sum(owned), cache_lv))
+        if t in (600, 3600, 3 * 3600, 6 * 3600, 12 * 3600) and not quiet:
+            print(f"  t={t/3600:5.1f}h income {fmt(income_ema)}/s cash {fmt(cash)} thru {fmt(throughput())} tok/s owned {owned} tiers {tiers} refine {refine}")
     if not quiet:
         for i in range(n):
-            print(f"  {b[i][0]:16s} first bought at {fmt_t(first[i]) if i in first else '-':>8}   owned {owned[i]}")
-        print(f"  IPO possible at {fmt_t(ipo_t) if ipo_t else 'not within ' + str(hours) + 'h'}; earned {earned:.3g}")
-    return first, ipo_t
+            ft = first.get(i)
+            print(f"  {BUILDINGS[i][0]:16s} first at {('%.1fh' % (ft / 3600)) if ft is not None else '-':>8}")
+        print(f"  first IPO: {('%.1f days' % (ipo_t / 86400)) if ipo_t else 'never'}")
+        print(f"  {'day':>4} {'shares':>6} {'IPOs':>4} {'income/s':>9} {'cash':>9} {'tok/s':>8} {'tank':>8} refine")
+        for d, sh, ip, inc, c, th, cap, rf, ow, cl in out:
+            print(f"  {d:4d} {sh:6d} {ip:4d} {fmt(inc):>9} {fmt(c):>9} {fmt(th):>8} {fmt(cap):>8} {rf} bld={ow} cacheLv={cl}")
+    return out
 
-def shares_owed(lifetime):
-    return int(10 * (lifetime / IPO) ** (1 / 3)) if lifetime > 0 else 0
-
-def long_run(days, checkins=4, hype=1.8, burn_per_day=80, ach=0.30):
-    n = len(B); shares = ipos = cache = 0; burn = 400.0
-    owned = [0] * n; tiers = [0] * n; cash = run_earned = life = 0.0
-    step = 600; t = 0
-    print(f"  {'day':>5} {'shares':>7} {'IPOs':>5} {'income/s':>10} {'cash':>10} {'cache':>5} {'buildings':>9}")
-    while t < days * 86400:
-        mult = hype * (1 + 0.02 * shares) * (1 + 0.1 * cache) * (1 + ach)
-        rates = [B[i][2] * 2 ** tiers[i] for i in range(n)]
-        inc = sum(rates[i] * owned[i] for i in range(n)) * mult + 1
-        cash += inc * step; run_earned += inc * step; life += inc * step
-        burn += burn_per_day * step / 86400
-        if t % (86400 // checkins) == 0:
-            for _ in range(7):   # golden tokens during a ~15 minute visit
-                g = max(min(cash * 0.15, inc * 900), inc * 90)
-                cash += g; run_earned += g; life += g
-            while burn >= 25 * 1.6 ** cache:
-                burn -= 25 * 1.6 ** cache; cache += 1
-            while True:
-                best = None
-                for i in range(n):
-                    if i > 0 and owned[i - 1] == 0 and owned[i] == 0: continue
-                    c = B[i][1] * GROWTH ** owned[i]
-                    best = min(best or (1e308,), (c / (rates[i] * mult), c, "b", i))
-                    if tiers[i] < len(TIERS) and owned[i] >= TIERS[tiers[i]]:
-                        c = B[i][1] * TIER_COST[tiers[i]]
-                        best = min(best, (c / (rates[i] * owned[i] * mult), c, "u", i))
-                if best[1] > cash: break
-                cash -= best[1]
-                if best[2] == "b": owned[best[3]] += 1
-                else: tiers[best[3]] += 1
-            gain = shares_owed(life) - shares
-            if run_earned >= IPO and gain > 0 and gain >= max(10, shares * 0.25):
-                shares += gain; ipos += 1
-                owned = [0] * n; tiers = [0] * n; cash = run_earned = 0.0
-        t += step
-        d = t // 86400
-        if t % 86400 == 0 and d in (1, 7, 30, 90, 180, 365, 730):
-            print(f"  {d:5d} {shares:7d} {ipos:5d} {inc:10.3g} {cash:10.3g} {cache:5d} {sum(owned):9d}")
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--hype", type=float, default=1.8)
-    ap.add_argument("--hours", type=float, default=200)
-    ap.add_argument("--long", action="store_true", help="simulate two years instead")
+    ap.add_argument("--days", type=int, default=365)
+    ap.add_argument("--stream", help="cached stream.json (list of rows) instead of reading the logs")
     a = ap.parse_args()
-    if a.long:
-        print("Two years, 4 visits a day, $80/day real usage:"); long_run(730, hype=a.hype)
-        print("Heavy user, 12 visits a day, $300/day (Hype x4):"); long_run(730, 12, 4, 300)
-        raise SystemExit
-    print("No perks:"); run(a.hype, 1, 0, 0, False, a.hours)
-    print("Perks, 400 starting Burn + 80/day:")
-    run(a.hype, 1, 80, 400, True, a.hours, cfg={"perk_cost": PERK_COST})
+    stream = json.load(open(a.stream)) if a.stream else load_stream()
+    real = sum(r[4] + r[5] + r[6] for r in stream)
+    print(f"Replaying {len(stream)} real requests (${real:.0f}) on a loop")
+    simulate(stream, a.days, {1, 2, 3, 7, 14, 30, 90, 180, 365, 730})

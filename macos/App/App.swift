@@ -29,14 +29,19 @@ struct TokenTreasuryApp: App {
         LoginItem.enableOnFirstRun()
     }
 
+    /// Rush Hour in the game: enough real spend in the last 10 minutes.
+    private var rush: Bool {
+        store.snap.last10MinCost >= game.rushThreshold && Date().timeIntervalSince(store.snap.updated) < 180
+    }
+
     var body: some Scene {
         MenuBarExtra {
             TreasuryView()
                 .environmentObject(store)
                 .environmentObject(game)
         } label: {
-            // Menu bar shows today's burn.
-            MenuBarLabel(text: store.loading ? "◆ …" : "◆ " + Fmt.usd(store.snap.todayCost))
+            // Menu bar shows today's burn, and a flame during Rush Hour.
+            MenuBarLabel(text: store.loading ? "◆ …" : (rush ? "🔥 " : "◆ ") + Fmt.usd(store.snap.todayCost))
                 .onAppear { game.bind(to: store) }
         }
         .menuBarExtraStyle(.window)
@@ -46,7 +51,7 @@ struct TokenTreasuryApp: App {
                 .environmentObject(store)
                 .environmentObject(game)
         }
-        .defaultSize(width: 1080, height: 720)
+        .defaultSize(width: 1180, height: 880)
         // Don't pop the game open at login.
         .defaultLaunchBehavior(.suppressed)
     }
@@ -283,12 +288,38 @@ struct TreasuryView: View {
             openWindow(id: "game")
             NSApp.activate(ignoringOtherApps: true)
         } label: {
-            HStack {
-                Text("🎮")
-                Text("Play Token Tycoon").fontWeight(.semibold)
-                Spacer()
-                Text(Fmt.big(game.s.cash)).monospacedDigit()
-                Text("+" + Fmt.big(game.income) + "/s").monospacedDigit().foregroundStyle(Gold.secondary)
+            VStack(spacing: 6) {
+                HStack {
+                    Text("🎮")
+                    Text("Play Token Tycoon").fontWeight(.semibold)
+                    Spacer()
+                    Text(Fmt.big(game.s.cash)).monospacedDigit()
+                    Text("+" + Fmt.big(game.income) + "/s").monospacedDigit().foregroundStyle(Gold.secondary)
+                }
+                HStack(spacing: 6) {
+                    Text("Tank").font(.system(size: 10, weight: .bold)).foregroundStyle(Gold.secondary)
+                    GeometryReader { g in
+                        let cap = max(1, game.capacity)
+                        HStack(spacing: 1) {
+                            ForEach(Lane.allCases) { l in
+                                let w = g.size.width * min(1, game.s.tank[l.rawValue].tokens / cap)
+                                if w >= 1 { Rectangle().fill(l.color.opacity(0.85)).frame(width: w) }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .clipShape(Capsule())
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                    }
+                    .frame(height: 6)
+                    Text(String(format: "%.0f%%", game.tankFill * 100)).font(.system(size: 10)).monospacedDigit()
+                        .foregroundStyle(Gold.secondary)
+                    if let c = game.s.contracts {
+                        let ready = c.contracts.filter { !$0.claimed && game.contractProgress($0) >= 1 }.count
+                        if ready > 0 {
+                            Text("📜 \(ready) to claim").font(.system(size: 10, weight: .bold)).foregroundStyle(Gold.mid)
+                        }
+                    }
+                }
             }
             .font(.system(size: 12))
             .foregroundStyle(.white)

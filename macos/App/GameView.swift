@@ -10,29 +10,42 @@ struct FloatText: Identifiable {
 struct GameView: View {
     @EnvironmentObject var game: GameModel
     @EnvironmentObject var store: UsageStore
+    @AppStorage("sound") private var sound = true
     @State private var floats: [FloatText] = []
-    @State private var pressed = false
     @State private var confirmReset = false
     @State private var showTrophies = false
+    @State private var showLab = false
+    @State private var showLedger = false
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 background
-                VStack(spacing: 14) {
+                VStack(spacing: 12) {
                     topBar
-                    HStack(alignment: .top, spacing: 14) {
+                    HStack(alignment: .top, spacing: 12) {
                         leftColumn.frame(width: 300)
-                        rightColumn
+                        VStack(spacing: 12) {
+                            TankCard()
+                            upgradesCard
+                            buildingsCard
+                        }
                     }
                     ipoBar
                 }
-                .padding(18)
+                .padding(16)
 
                 if let g = game.golden {
                     goldenToken(g)
                         .position(x: geo.size.width * g.x, y: geo.size.height * g.y)
                         .transition(.scale.combined(with: .opacity))
+                }
+                if let e = game.event {
+                    VStack {
+                        EventCard(event: e).padding(.top, 90)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 if let t = game.toast {
                     VStack {
@@ -52,8 +65,9 @@ struct GameView: View {
             }
             .animation(.spring(duration: 0.35), value: game.toast)
             .animation(.spring(duration: 0.4), value: game.golden?.id)
+            .animation(.spring(duration: 0.4), value: game.event?.id)
         }
-        .frame(minWidth: 980, minHeight: 680)
+        .frame(minWidth: 1120, minHeight: 800)
         .environment(\.colorScheme, .dark)
         .onAppear {
             // Show in the Dock and Cmd-Tab while the game is open.
@@ -61,8 +75,18 @@ struct GameView: View {
             NSApp.activate(ignoringOtherApps: true)
             game.bind(to: store)
             game.isPlaying = true
-            if CommandLine.arguments.contains("--show-trophies") {
+            let args = CommandLine.arguments
+            if args.contains("--show-trophies") {
                 DebugSnapshot.render(TrophyRoom().environmentObject(game), size: CGSize(width: 720, height: 560), suffix: "-trophies")
+            }
+            if args.contains("--show-lab") {
+                DebugSnapshot.render(ResearchLab().environmentObject(game), size: CGSize(width: 720, height: 520), suffix: "-lab")
+            }
+            if args.contains("--show-ledger") {
+                DebugSnapshot.render(LedgerView().environmentObject(game), size: CGSize(width: 720, height: 470), suffix: "-ledger")
+            }
+            if args.contains("--show-event") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { game.event = game.makeEvent() }
             }
             DebugSnapshot.scheduleIfRequested(title: "Token Tycoon")
         }
@@ -74,7 +98,7 @@ struct GameView: View {
         .confirmationDialog("Erase all progress?", isPresented: $confirmReset) {
             Button("Erase everything", role: .destructive) { game.resetEverything() }
         } message: {
-            Text("Cash, buildings, upgrades, shares and achievements go back to zero. Burn credits you have already spent stay spent.")
+            Text("Cash, buildings, research, shares and achievements go back to zero, and the tank refills from your last 24 hours. Burn credits you have already spent stay spent.")
         }
     }
 
@@ -90,7 +114,7 @@ struct GameView: View {
     // MARK: Top bar
 
     private var topBar: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 14) {
             HStack(spacing: 10) {
                 Text("◆")
                     .font(.system(size: 18, weight: .bold))
@@ -99,39 +123,49 @@ struct GameView: View {
                     .background(RoundedRectangle(cornerRadius: 9).fill(Gold.gradient))
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Token Tycoon").font(.custom("Didot", size: 22).weight(.bold)).foregroundStyle(.white)
-                    Text("An AI startup, fuelled by your real Claude burn")
+                    Text("Every token you burn with Claude flows in here")
                         .font(.system(size: 11)).italic().foregroundStyle(Gold.mid)
                 }
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 0) {
                 Text(Fmt.big(game.s.cash))
-                    .font(.custom("Didot", size: 40).weight(.bold))
+                    .font(.custom("Didot", size: 38).weight(.bold))
                     .monospacedDigit()
                     .goldText()
                     .shadow(color: Gold.mid.opacity(0.35), radius: 10)
-                Text("+" + Fmt.big(game.income) + " / sec")
-                    .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                Text("+" + Fmt.big(game.income) + " / sec  ·  value x" + String(format: "%.2f", game.multiplier))
+                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(Gold.secondary)
             }
             Spacer()
-            HStack(spacing: 8) {
-                statChip("🔥", String(format: "Hype ×%.2f", game.hype),
-                         "Today's real Claude burn: \(Fmt.usd(game.todayBurn)). +1% income per $1.")
-                statChip("💎", Fmt.big(game.burnAvailable, dollar: false) + " Burn",
-                         "Burn credits: $1 of real API-equivalent usage = 1 credit. Spend them on perks.")
-                Button { showTrophies.toggle() } label: {
-                    statChip("🏆", "\(game.s.achieved.count)/\(Achievements.all.count)",
-                             "Achievements: +\(game.s.achieved.count)% income. Click to see them all.")
+            HStack(spacing: 6) {
+                if game.rushActive {
+                    statChip("🔥", "Rush x" + String(format: "%.1f", game.rushMult),
+                             "Rush Hour: you spent \(Fmt.usd(game.snap.last10MinCost)) of real Claude usage in the last 10 minutes.")
+                }
+                statChip("📅", "\(game.streak)d · x" + String(format: "%.2f", game.streakMult),
+                         "Streak: \(game.streak) days in a row with $1+ of real Claude usage. +5% value per day, up to 10 days.")
+                Button { showLab.toggle() } label: {
+                    statChip("💎", Fmt.big(game.burnAvailable, dollar: false),
+                             "Burn credits: $1 of real API-equivalent usage = 1 credit. Click for the Lab.")
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: $showTrophies, arrowEdge: .bottom) {
-                    TrophyRoom().environmentObject(game)
+                .popover(isPresented: $showLab, arrowEdge: .bottom) { ResearchLab().environmentObject(game) }
+                Button { showTrophies.toggle() } label: {
+                    statChip("🏆", "\(game.s.achieved.count)/\(Achievements.all.count)",
+                             "Achievements: +\(game.s.achieved.count)% value. Click to see them all.")
                 }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showTrophies, arrowEdge: .bottom) { TrophyRoom().environmentObject(game) }
                 if game.s.shares > 0 {
-                    statChip("📈", "\(game.s.shares) shares", "+\(game.s.shares * 2)% income forever, from IPOs.")
+                    statChip("📈", "\(game.s.shares)", "\(game.s.shares) shares: +\(game.s.shares * 3)% value forever, from IPOs.")
                 }
+                Button { showLedger.toggle() } label: { statChip("📒", "Ledger", "History and lifetime stats") }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showLedger, arrowEdge: .bottom) { LedgerView().environmentObject(game) }
                 Menu {
+                    Toggle("Sound effects", isOn: $sound)
                     Button("Save now") { game.save(); game.say("💾 Saved") }
                     Divider()
                     Button("Erase all progress…") { confirmReset = true }
@@ -143,11 +177,11 @@ struct GameView: View {
     }
 
     private func statChip(_ icon: String, _ text: String, _ help: String) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(icon)
             Text(text).font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.horizontal, 9).padding(.vertical, 6)
         .background(Capsule().fill(Gold.mid.opacity(0.08)))
         .overlay(Capsule().stroke(Gold.border))
         .help(help)
@@ -156,33 +190,35 @@ struct GameView: View {
     // MARK: Left column
 
     private var leftColumn: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             shipCard
+            ContractsCard()
             perksCard
+            Spacer(minLength: 0)
         }
     }
 
     private var shipCard: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             Label2(text: "Ship a feature")
             ZStack {
                 Button {
                     let v = game.ship()
-                    let f = FloatText(text: "+" + Fmt.big(v), dx: .random(in: -50...50))
+                    let f = FloatText(text: v > 0 ? "+" + Fmt.big(v) : "Tank empty!", dx: .random(in: -50...50))
                     floats.append(f)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { floats.removeAll { $0.id == f.id } }
                 } label: {
                     ZStack {
                         Circle()
                             .fill(RadialGradient(colors: [Gold.light, Gold.mid, Gold.deep],
-                                                 center: .init(x: 0.35, y: 0.3), startRadius: 4, endRadius: 90))
+                                                 center: .init(x: 0.35, y: 0.3), startRadius: 4, endRadius: 70))
                             .overlay(Circle().stroke(Gold.light.opacity(0.6), lineWidth: 2))
-                            .shadow(color: Gold.mid.opacity(game.frenzy ? 0.9 : 0.45), radius: game.frenzy ? 30 : 18)
+                            .shadow(color: Gold.mid.opacity(game.frenzy ? 0.9 : 0.45), radius: game.frenzy ? 30 : 16)
                         Text("◆")
-                            .font(.system(size: 54, weight: .bold))
+                            .font(.system(size: 42, weight: .bold))
                             .foregroundStyle(Color(red: 0.25, green: 0.17, blue: 0.04).opacity(0.85))
                     }
-                    .frame(width: 150, height: 150)
+                    .frame(width: 92, height: 92)
                 }
                 .buttonStyle(PressScale())
 
@@ -190,52 +226,63 @@ struct GameView: View {
                     FloatingLabel(text: f.text, dx: f.dx)
                 }
             }
-            .frame(height: 170)
-            Text(Fmt.big(game.clickValue) + " per ship")
-                .font(.system(size: 12, weight: .semibold)).monospacedDigit().foregroundStyle(Gold.secondary)
-            HStack(spacing: 6) {
-                if game.overclocked { effectBadge("⚡ Overclock", game.s.overclockUntil) }
-                if game.frenzy { effectBadge("🪙 Frenzy ×7", game.s.frenzyUntil) }
-                if game.ghosting { effectBadge("👻 Ghostwriter", game.s.ghostUntil) }
-            }
-            .frame(minHeight: 22)
+            .frame(height: 100)
+            Text(game.tankTokens < 1
+                 ? "Tank empty. Go ship something with Claude!"
+                 : Fmt.tokens(game.clickTokens) + (game.clickTokens == 1 ? " token · " : " tokens · ") + Fmt.big(game.clickValue) + " per ship")
+                .font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Gold.secondary)
+            effectBadges
         }
         .frame(maxWidth: .infinity)
         .card(gilded: true)
     }
 
-    private func effectBadge(_ text: String, _ until: Date?) -> some View {
+    private var effectBadges: some View {
+        let effects = game.activeEffects
+        return HStack(spacing: 4) {
+            if game.overclocked { effectBadge("⚡ x2", game.s.overclockUntil) }
+            if game.frenzy { effectBadge("🪙 x7", game.s.frenzyUntil) }
+            if game.ghosting { effectBadge("👻", game.s.ghostUntil) }
+            ForEach(effects.prefix(3)) { e in effectBadge(e.label, e.until, good: e.valueMult >= 1 && e.throughputMult >= 1) }
+        }
+        .frame(minHeight: 18)
+    }
+
+    private func effectBadge(_ text: String, _ until: Date?, good: Bool = true) -> some View {
         let left = max(0, Int((until ?? Date()).timeIntervalSinceNow))
         return Text("\(text) \(left / 60):\(String(format: "%02d", left % 60))")
-            .font(.system(size: 10, weight: .bold)).monospacedDigit()
-            .foregroundStyle(Color(red: 0.1, green: 0.07, blue: 0.02))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Capsule().fill(Gold.gradient))
+            .font(.system(size: 9, weight: .bold)).monospacedDigit()
+            .lineLimit(1)
+            .foregroundStyle(good ? Color(red: 0.1, green: 0.07, blue: 0.02) : .white)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Capsule().fill(good ? AnyShapeStyle(Gold.gradient) : AnyShapeStyle(Color.red.opacity(0.6))))
     }
 
     private var perksCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Label2(text: "Burn perks")
                 Spacer()
-                Text("paid with real usage").font(.system(size: 10)).italic().foregroundStyle(Gold.secondary)
+                Button { showLab = true } label: {
+                    Text("🧪 The Lab").font(.system(size: 11, weight: .bold))
+                }
+                .buttonStyle(GoldButton(enabled: true))
             }
             ForEach(Perk.allCases) { p in
                 let cost = game.perkCost(p)
                 let full = game.perkFull(p)
                 let ok = game.burnAvailable >= cost && !full
-                HStack(spacing: 10) {
-                    Text(p.emoji).font(.system(size: 22))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(p.name + (p == .goldenCache && game.s.goldenCacheLevel > 0 ? " Lv\(game.s.goldenCacheLevel)" : ""))
-                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                        Text(p.detail).font(.system(size: 10)).foregroundStyle(Gold.secondary)
+                HStack(spacing: 8) {
+                    Text(p.emoji).font(.system(size: 18))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(p.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                        Text(p.detail).font(.system(size: 9)).foregroundStyle(Gold.secondary).lineLimit(1)
                     }
                     Spacer()
                     Button { game.usePerk(p) } label: {
                         Text(full ? "1h max" : "💎 " + Fmt.big(cost, dollar: false))
-                            .font(.system(size: 11, weight: .bold)).monospacedDigit()
-                            .frame(minWidth: 52)
+                            .font(.system(size: 10, weight: .bold)).monospacedDigit()
+                            .frame(minWidth: 46)
                     }
                     .buttonStyle(GoldButton(enabled: ok))
                     .disabled(!ok)
@@ -247,21 +294,14 @@ struct GameView: View {
 
     // MARK: Right column
 
-    private var rightColumn: some View {
-        VStack(spacing: 14) {
-            upgradesCard
-            buildingsCard
-        }
-    }
-
     private var upgradesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             Label2(text: "Upgrades")
             let offers = game.upgradeOffers
             if offers.isEmpty {
                 Text("Hire more staff and ship more features to unlock upgrades.")
                     .font(.system(size: 11)).foregroundStyle(Gold.secondary)
-                    .frame(height: 52)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -269,7 +309,7 @@ struct GameView: View {
                             let ok = game.s.cash >= u.cost
                             Button { game.buyUpgrade(u) } label: {
                                 HStack(spacing: 8) {
-                                    Text(u.emoji).font(.system(size: 22))
+                                    Text(u.emoji).font(.system(size: 20))
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(u.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
                                         Text(u.detail).font(.system(size: 9)).foregroundStyle(Gold.secondary)
@@ -277,7 +317,7 @@ struct GameView: View {
                                             .foregroundStyle(ok ? Gold.mid : Gold.secondary)
                                     }
                                 }
-                                .padding(8)
+                                .padding(7)
                                 .background(RoundedRectangle(cornerRadius: 10).fill(ok ? Gold.mid.opacity(0.10) : Color.white.opacity(0.03)))
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(ok ? Gold.border : Color.white.opacity(0.06)))
                             }
@@ -286,7 +326,7 @@ struct GameView: View {
                         }
                     }
                 }
-                .frame(height: 52)
+                .frame(height: 48)
             }
         }
         .card()
@@ -319,12 +359,23 @@ struct GameView: View {
         .card()
     }
 
+    private func effectText(_ i: Int) -> String {
+        let b = GameContent.buildings[i]
+        let e = game.effect(of: i)
+        let n = Double(game.s.owned[i])
+        switch b.kind {
+        case .throughput: return Fmt.tokens(e) + " tok/s each · " + Fmt.tokens(e * n) + " tok/s total"
+        case .capacity: return "+" + Fmt.tokens(e) + " tank space each · " + Fmt.tokens(e * n) + " total"
+        case .synthetic: return String(format: "+%.0f%% synthetic data each · %.0f%% total (max 100%%)", e * 100, e * n * 100)
+        case .value: return String(format: "+%.0f%% token value each · +%.0f%% total", e * 100, e * n * 100)
+        }
+    }
+
     private func buildingRow(_ i: Int) -> some View {
         let b = GameContent.buildings[i]
         let q = game.quantity(for: i)
         let c = game.cost(of: i, qty: q)
         let ok = game.s.cash >= c
-        let each = game.rate(of: i) * game.multiplier
         return HStack(spacing: 12) {
             BuildingIcon(index: i, owned: game.s.owned[i])
             VStack(alignment: .leading, spacing: 1) {
@@ -335,8 +386,7 @@ struct GameView: View {
                     }
                 }
                 Text(b.flavor).font(.system(size: 10)).italic().foregroundStyle(Gold.secondary)
-                Text(Fmt.big(each) + "/s each · " + Fmt.big(each * Double(game.s.owned[i])) + "/s total")
-                    .font(.system(size: 10)).monospacedDigit().foregroundStyle(Gold.secondary)
+                Text(effectText(i)).font(.system(size: 10)).monospacedDigit().foregroundStyle(Gold.secondary)
             }
             Spacer()
             Text("\(game.s.owned[i])")
@@ -353,13 +403,13 @@ struct GameView: View {
             .buttonStyle(GoldButton(enabled: ok))
             .disabled(!ok)
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 10).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.025)))
     }
 
     private func lockedRow(_ i: Int) -> some View {
         HStack(spacing: 12) {
-            Text("❔").font(.system(size: 24)).frame(width: 40).opacity(0.4)
+            Text("❔").font(.system(size: 24)).frame(width: 48).opacity(0.4)
             Text("Hire a \(GameContent.buildings[i - 1].name) to reveal")
                 .font(.system(size: 12)).foregroundStyle(Gold.secondary.opacity(0.6))
             Spacer()
@@ -381,7 +431,7 @@ struct GameView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Text(game.canIPO
-                         ? "Ready to IPO: reset your empire for \(game.ipoShares) shares (+\(game.ipoShares * 2)% income forever)"
+                         ? "Ready to IPO: reset your empire for \(game.ipoShares) shares (+\(game.ipoShares * 3)% value forever). Tank, research and trophies stay."
                          : runReady
                          ? "Next share at \(Fmt.big(game.nextShareAt)) lifetime: keep growing"
                          : "IPO at \(Fmt.big(GameContent.ipoThreshold)) earned this run")
@@ -528,7 +578,7 @@ struct TrophyRoom: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Trophy Room").font(.custom("Didot", size: 24).weight(.bold)).goldText()
                 Spacer()
-                Text("\(game.s.achieved.count) of \(Achievements.all.count) · +\(game.s.achieved.count)% income forever")
+                Text("\(game.s.achieved.count) of \(Achievements.all.count) · +\(game.s.achieved.count)% value forever")
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(Gold.secondary)
             }
             GeometryReader { g in

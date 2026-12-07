@@ -2,6 +2,7 @@ import Foundation
 
 /// One de-duplicated API response from the Claude Code logs.
 struct UsageEntry {
+    let id: String
     let date: Date
     let model: String
     let input: Int
@@ -120,7 +121,7 @@ final class UsageScanner: @unchecked Sendable {
             cw = (Double(w5) * 1.25 + Double(w1h) * 2.0) * p.input * k
             cr = Double(read) * p.cacheRead * k
         }
-        entries[key] = UsageEntry(date: date, model: model, input: input, output: output,
+        entries[key] = UsageEntry(id: key, date: date, model: model, input: input, output: output,
                                   cacheWrite: write, cacheRead: read,
                                   costInput: ci, costOutput: co, costWrite: cw, costRead: cr)
         return true
