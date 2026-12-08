@@ -85,6 +85,13 @@ struct GameView: View {
             if args.contains("--show-ledger") {
                 DebugSnapshot.render(LedgerView().environmentObject(game), size: CGSize(width: 720, height: 470), suffix: "-ledger")
             }
+            if args.contains("--show-treasury") {
+                // Wait for the first usage scan so the numbers are real.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+                    DebugSnapshot.render(TreasuryView().environmentObject(store).environmentObject(game).fixedSize(),
+                                         size: CGSize(width: 380, height: 760), suffix: "-treasury")
+                }
+            }
             if args.contains("--show-event") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { game.event = game.makeEvent() }
             }

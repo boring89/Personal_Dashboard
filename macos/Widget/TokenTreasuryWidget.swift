@@ -196,6 +196,8 @@ struct WidgetView: View {
             Text((diff >= 0 ? "▲ " : "▼ ") + Fmt.usd(abs(diff)) + " vs yesterday")
                 .font(.system(size: 10))
                 .foregroundStyle(diff >= 0 ? Gold.mid : .green)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 
@@ -263,7 +265,7 @@ struct WidgetView: View {
             .font(.custom("Didot", size: 15).weight(.bold))
             .monospacedDigit()
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.5)
         }
     }
 }

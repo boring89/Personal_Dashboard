@@ -145,12 +145,16 @@ struct TreasuryView: View {
                     Text(Fmt.usd(s.todayCost))
                         .font(.custom("Didot", size: 46).weight(.bold))
                         .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
                         .goldText()
                         .shadow(color: Gold.mid.opacity(0.3), radius: 10)
                     if s.yesterdayCost > 0 {
                         Text((diff >= 0 ? "▲ " : "▼ ") + Fmt.usd(abs(diff)) + (diff >= 0 ? " more" : " less") + " than yesterday")
                             .font(.system(size: 11))
                             .foregroundStyle(diff >= 0 ? Gold.mid : .green)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                     }
                 }
                 Spacer()
@@ -162,7 +166,9 @@ struct TreasuryView: View {
                     Text("on pace for " + Fmt.usd(s.projectedMonth, digits: 0))
                         .font(.system(size: 10))
                         .foregroundStyle(Gold.secondary)
+                        .lineLimit(1)
                 }
+                .fixedSize()
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Gold.mid.opacity(0.08)))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Gold.border))
@@ -181,6 +187,8 @@ struct TreasuryView: View {
         (Text(value).bold().foregroundColor(.white) + Text(" " + label).foregroundColor(Gold.secondary))
             .font(.system(size: 11))
             .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(Capsule().fill(Gold.mid.opacity(0.07)))
@@ -200,7 +208,7 @@ struct TreasuryView: View {
             .font(.custom("Didot", size: 18).weight(.bold))
             .monospacedDigit()
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -289,6 +297,7 @@ struct TreasuryView: View {
         VStack(alignment: .leading, spacing: 2) {
             Label2(text: k)
             Text(v).font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 
