@@ -46,8 +46,8 @@ struct Snapshot {
     var feed: [FeedItem] = []
     /// Real cost of the last 10 minutes (Rush Hour).
     var last10MinCost = 0.0
-    /// Real spend in the last 5 minutes, for the menu bar's $/s.
-    var last5MinCost = 0.0
+    /// Real spend in the last minute, for the menu bar's burn rate.
+    var last1MinCost = 0.0
     /// 7-day averages: tokens and real $ per second per lane (output,
     /// context, cached), and per-day output tokens and requests.
     var avgLaneTokens: [Double] = [0, 0, 0]
@@ -57,6 +57,51 @@ struct Snapshot {
 }
 
 @MainActor
+/// The display currency and its exchange rate. Rates are fetched once a day
+/// (USD base, no key, nothing about the user is sent) and cached.
+final class FX: ObservableObject {
+    static let shared = FX()
+    @Published var code: String {
+        didSet {
+            UserDefaults.standard.set(code, forKey: "currency")
+            apply()
+        }
+    }
+    @Published private(set) var rates: [String: Double]
+    private var timer: Timer?
+
+    private init() {
+        let d = UserDefaults.standard
+        code = d.string(forKey: "currency") ?? "USD"
+        rates = (d.dictionary(forKey: "fxRates") as? [String: Double]) ?? [:]
+        apply()
+        fetchIfStale()
+        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.fetchIfStale() }
+    }
+
+    var rate: Double { code == "USD" ? 1 : (rates[code] ?? Currency.fallback[code] ?? 1) }
+    private func apply() { Currency.set(code: code, rate: rates[code]) }
+
+    private func fetchIfStale() {
+        let d = UserDefaults.standard
+        if !rates.isEmpty, Date().timeIntervalSince1970 - d.double(forKey: "fxUpdated") < 86_400 { return }
+        guard let url = URL(string: "https://open.er-api.com/v6/latest/USD") else { return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let all = json["rates"] as? [String: Double] else { return }
+            let picked = all.filter { Currency.codes.contains($0.key) && $0.value > 0 }
+            guard !picked.isEmpty else { return }
+            DispatchQueue.main.async {
+                self.rates = picked
+                UserDefaults.standard.set(picked, forKey: "fxRates")
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "fxUpdated")
+                self.apply()
+            }
+        }.resume()
+    }
+}
+
 final class UsageStore: ObservableObject {
     @Published private(set) var snap = Snapshot()
     @Published private(set) var loading = true
@@ -98,7 +143,8 @@ final class UsageStore: ObservableObject {
             last7: s.last7, monthToDate: s.monthToDate, projectedMonth: s.projectedMonth,
             allTime: s.allTime, paidOffDay: s.paidOffDay,
             recent: s.recent.map { WidgetData.Day(day: $0.day, cost: $0.cost) },
-            planID: UserDefaults.standard.string(forKey: "plan") ?? "max5")
+            planID: UserDefaults.standard.string(forKey: "plan") ?? "max5",
+            currency: Currency.code, fxRate: Currency.rate)
         try? data.save()
         let changed = abs(s.todayCost - lastWidgetCost) >= 0.01
         if force || (changed && Date().timeIntervalSince(lastWidgetReload) >= 300) {
@@ -145,7 +191,7 @@ final class UsageStore: ObservableObject {
                                        costOutput: e.costOutput, costContext: e.costInput + e.costWrite,
                                        costCached: e.costRead))
                 if now.timeIntervalSince(e.date) < 600 { s.last10MinCost += e.cost }
-                if now.timeIntervalSince(e.date) < 300 { s.last5MinCost += e.cost }
+                if now.timeIntervalSince(e.date) < 60 { s.last1MinCost += e.cost }
             }
             if now.timeIntervalSince(e.date) < 7 * 86400 {
                 let k = 1.0 / (7 * 86400)

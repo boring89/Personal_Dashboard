@@ -9,6 +9,7 @@ struct TokenTreasuryApp: App {
     /// relayout the menu bar) on every game tick. Only the views that show the
     /// game observe it.
     private let game = GameModel.shared
+    @ObservedObject private var fx = FX.shared
 
     init() {
         // `TokenTreasury --print` prints today's numbers and exits (for checks).
@@ -34,12 +35,11 @@ struct TokenTreasuryApp: App {
         store.snap.last10MinCost >= game.rushThreshold && Date().timeIntervalSince(store.snap.updated) < 180
     }
 
-    /// Real burn right now: API-equivalent dollars per second, averaged over the last 5 minutes.
+    /// Real burn right now: API-equivalent spend per second, averaged over the last minute.
     private var burnRate: String {
+        _ = fx.rate   // redraw when the currency or its rate changes
         let fresh = Date().timeIntervalSince(store.snap.updated) < 180
-        let r = fresh ? store.snap.last5MinCost / 300 : 0
-        if r <= 0 { return "$0/s" }
-        return String(format: r >= 1 ? "$%.2f/s" : r >= 0.1 ? "$%.3f/s" : "$%.4f/s", r)
+        return Fmt.rate(fresh ? store.snap.last1MinCost / 60 : 0)
     }
 
     var body: some Scene {
@@ -83,6 +83,7 @@ struct MenuBarLabel: View {
 struct TreasuryView: View {
     @EnvironmentObject var store: UsageStore
     @AppStorage("plan") private var planID = "max5"
+    @ObservedObject private var fx = FX.shared
     @State private var launchAtLogin = LoginItem.isEnabled
     @Environment(\.openWindow) private var openWindow
     @EnvironmentObject var game: GameModel
@@ -344,6 +345,13 @@ struct TreasuryView: View {
                 if let url = URL(string: webURL) { NSWorkspace.shared.open(url) }
             }
             Spacer()
+            Picker("", selection: $fx.code) {
+                ForEach(Currency.codes, id: \.self) { Text($0).tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 72)
+            .onChange(of: fx.rate) { store.publishToWidget(force: true) }
+            .help(fx.code == "USD" ? "Display currency" : String(format: "1 USD = %.4g %@", fx.rate, fx.code))
             Toggle("Open at login", isOn: Binding(
                 get: { launchAtLogin },
                 set: { LoginItem.set($0); launchAtLogin = LoginItem.isEnabled }))

@@ -14,16 +14,49 @@ enum Gold {
     static let secondary = Color(red: 0.639, green: 0.604, blue: 0.525)
 }
 
-enum Fmt {
-    static func usd(_ v: Double, digits: Int? = nil) -> String {
+/// The currency real spend is shown in. Amounts are kept in USD everywhere
+/// and converted only for display.
+enum Currency {
+    static let codes = ["USD", "TWD", "JPY", "EUR", "GBP", "CNY", "HKD", "KRW"]
+    /// Rough rates per USD, used until live rates have been fetched.
+    static let fallback: [String: Double] = ["USD": 1, "TWD": 31.5, "JPY": 150, "EUR": 0.92, "GBP": 0.78,
+                                             "CNY": 7.2, "HKD": 7.8, "KRW": 1400]
+    static var code = "USD"
+    static var rate = 1.0
+
+    static func set(code: String, rate: Double?) {
+        let c = codes.contains(code) ? code : "USD"
+        self.code = c
+        self.rate = c == "USD" ? 1 : (rate ?? fallback[c] ?? 1)
+    }
+
+    static func formatter(_ code: String = Currency.code) -> NumberFormatter {
         let f = NumberFormatter()
         f.numberStyle = .currency
-        f.currencyCode = "USD"
+        f.currencyCode = code
         f.locale = Locale(identifier: "en_US")
-        let d = digits ?? (v >= 1000 ? 0 : 2)
+        return f
+    }
+    static var symbol: String { formatter().currencySymbol ?? "$" }
+}
+
+enum Fmt {
+    /// Format a USD amount in the chosen display currency.
+    static func usd(_ v: Double, digits: Int? = nil) -> String {
+        let f = Currency.formatter()
+        let c = v * Currency.rate
+        let d: Int
+        if Currency.code == "USD" { d = digits ?? (c >= 1000 ? 0 : 2) }
+        else { d = abs(c) >= 100 ? 0 : (digits ?? 2) }
         f.minimumFractionDigits = d
         f.maximumFractionDigits = d
-        return f.string(from: NSNumber(value: v)) ?? "$0"
+        return f.string(from: NSNumber(value: c)) ?? "$0"
+    }
+    /// A small per-second rate, e.g. NT$0.43/s.
+    static func rate(_ usdPerSecond: Double) -> String {
+        let c = usdPerSecond * Currency.rate
+        if c <= 0 { return Currency.symbol + "0/s" }
+        return Currency.symbol + String(format: c >= 100 ? "%.0f" : c >= 1 ? "%.2f" : c >= 0.1 ? "%.3f" : "%.4f", c) + "/s"
     }
     static func compact(_ v: Int) -> String {
         let x = Double(v)

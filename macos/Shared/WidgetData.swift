@@ -22,6 +22,8 @@ struct WidgetData: Codable {
     var paidOffDay: [String: Date]
     var recent: [Day]          // last 14 days, oldest first
     var planID: String
+    var currency: String? = nil
+    var fxRate: Double? = nil
 
     static let kind = "TokenTreasuryWidget"
 
@@ -42,7 +44,9 @@ struct WidgetData: Codable {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        return try? dec.decode(WidgetData.self, from: data)
+        guard let d = try? dec.decode(WidgetData.self, from: data) else { return nil }
+        Currency.set(code: d.currency ?? "USD", rate: d.fxRate)
+        return d
     }
 
     func save() throws {
