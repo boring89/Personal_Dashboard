@@ -23,6 +23,7 @@ struct GameState: Codable {
     var clicks = 0
     var burnSpent = 0.0
     var bonusCredits = 0.0           // Burn credits won from contracts
+    var reserve = 0.5                // Share of the tank the valve holds back
     var shares = 0
     var ipos = 0
     var overclockUntil: Date?
@@ -70,6 +71,7 @@ struct GameState: Codable {
         clicks = v(.clicks, d.clicks)
         burnSpent = v(.burnSpent, d.burnSpent)
         bonusCredits = v(.bonusCredits, d.bonusCredits)
+        reserve = min(0.9, max(0, v(.reserve, d.reserve)))
         shares = v(.shares, d.shares)
         ipos = v(.ipos, d.ipos)
         overclockUntil = v(.overclockUntil, nil as Date?)
@@ -268,12 +270,41 @@ final class GameModel: ObservableObject {
         guard tokens > 0, tokens.isFinite, value.isFinite else { return }
         s.tank[lane.rawValue].tokens += tokens
         s.tank[lane.rawValue].value += max(0, value)
+        inflow += tokens
     }
+    /// Tokens that arrived since the last tick.
+    private var inflow = 0.0
+    /// While the tank is below its reserve, half of what arrives may still be sold.
+    private var bypass = 0.0
 
     // MARK: Tank
 
     var tankTokens: Double { s.tank.reduce(0) { $0 + $1.tokens } }
     var tankFill: Double { min(1, tankTokens / max(1, capacity)) }
+
+    /// Tokens the valve holds back: buildings only sell what sits above this.
+    var reserveTokens: Double { s.reserve * capacity }
+    func setReserve(_ r: Double) {
+        s.reserve = min(0.9, max(0, r))
+        bypass = 0
+    }
+    /// Bonus at a full tank. Bigger tanks build more pressure.
+    var pressureRating: Double {
+        0.5 + 0.15 * log2(max(1, capacity / GameContent.baseCapacity))
+    }
+    /// Stored tokens press on the outlet: the fuller the tank, the more every token sells for.
+    var pressure: Double { 1 + tankFill * pressureRating }
+    /// How many tokens buildings may sell this tick.
+    private func valveBudget(_ want: Double) -> Double {
+        let above = tankTokens - reserveTokens
+        if above > 0 {
+            bypass = 0
+            return min(want, above)
+        }
+        let b = min(want, bypass)
+        bypass -= b
+        return b
+    }
 
     /// Unrefined price of one token in a lane: what's in the tank, else the
     /// 7-day average, else Opus list prices.
@@ -386,7 +417,7 @@ final class GameModel: ObservableObject {
     }
     var permanentMultiplier: Double {
         (1 + valueBonus) * (1 + GameContent.shareBonus * Double(s.shares))
-            * (1 + 0.10 * Double(level("cache"))) * achievementBonus * streakMult
+            * (1 + 0.10 * Double(level("cache"))) * achievementBonus * streakMult * pressure
     }
     var multiplier: Double {
         var m = permanentMultiplier * (rushActive ? rushMult : 1) * (overclocked ? 2 : 1) * (frenzy ? 7 : 1)
@@ -660,9 +691,11 @@ final class GameModel: ObservableObject {
             add(l, tokens: snap.avgLaneTokens[l.rawValue] * f * dt,
                 value: snap.avgLaneCost[l.rawValue] * GameContent.valueScale * f * dt)
         }
+        bypass = min(bypass + inflow * 0.5, capacity)
+        inflow = 0
         spill()
         let mult = multiplier
-        var earned = process(throughput * dt, mult: mult)
+        var earned = process(valveBudget(throughput * dt), mult: mult)
         if ghosting { earned += process(clickTokens * 10 * dt, mult: mult) }
         if dt > 0 {
             income += (earned / dt - income) * min(1, dt / 20)
@@ -757,7 +790,7 @@ final class GameModel: ObservableObject {
         // While the app was quit: buildings keep draining the tank at half speed, up to 12 hours.
         let away = min(12 * 3600, Date().timeIntervalSince(st.lastSaved))
         if away > 60 {
-            let got = process(throughput * away * 0.5, mult: permanentMultiplier)
+            let got = process(min(throughput * away * 0.5, max(0, tankTokens - reserveTokens)), mult: permanentMultiplier)
             if got > 0 { say("💤 While you were away: +\(Fmt.big(got))") }
         }
     }

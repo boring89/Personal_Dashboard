@@ -18,11 +18,14 @@ struct TankCard: View {
                         .foregroundStyle(Color.orange)
                 }
                 Spacer()
+                stat("💨", String(format: "x%.2f", game.pressure),
+                     String(format: "Pressure: the fuller the tank, the more every token sells for. A full tank gives x%.2f; Vaults raise that.", 1 + game.pressureRating))
                 stat("⚙️", Fmt.tokens(game.throughput) + " tok/s", "Throughput: tokens your buildings sell per second, most valuable lane first.")
                 stat("🧪", String(format: "%.0f%%", game.syntheticFraction * 100),
                      "Synthetic data: this share of your 7-day average usage is distilled into the tank, even on quiet days.")
             }
             gauge
+            valve
             HStack(alignment: .top, spacing: 10) {
                 VStack(spacing: 4) {
                     ForEach(Lane.allCases) { laneRow($0) }
@@ -58,8 +61,33 @@ struct TankCard: View {
             }
             .clipShape(Capsule())
             .background(Capsule().fill(Color.white.opacity(0.06)))
+            .overlay(alignment: .leading) {
+                // Where the valve holds the tank.
+                if game.s.reserve > 0 {
+                    Rectangle().fill(Color.white.opacity(0.9))
+                        .frame(width: 2, height: 16)
+                        .offset(x: g.size.width * game.s.reserve - 1)
+                }
+            }
         }
         .frame(height: 10)
+    }
+
+    /// How much of the tank to hold back for pressure.
+    private var valve: some View {
+        HStack(spacing: 8) {
+            Text("HOLD BACK").font(.system(size: 9, weight: .heavy)).foregroundStyle(Gold.secondary)
+            Picker("", selection: Binding(get: { game.s.reserve }, set: { game.setReserve($0) })) {
+                ForEach([0.0, 0.25, 0.5, 0.75, 0.9], id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 230)
+            Text(game.tankTokens < game.reserveTokens
+                 ? "Filling: half of what arrives is sold, half is kept"
+                 : "Buildings sell everything above the line")
+                .font(.system(size: 10)).foregroundStyle(Gold.secondary)
+            Spacer()
+        }
+        .help("The valve keeps this share of the tank in stock. Stock builds pressure, which raises what tokens sell for, but leaves less room for bursts: a full tank spills its cheapest tokens. Clicking the coin ships from the reserve anyway.")
     }
 
     private func laneRow(_ l: Lane) -> some View {
