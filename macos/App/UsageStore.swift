@@ -48,6 +48,11 @@ struct Snapshot {
     var last10MinCost = 0.0
     /// Real spend in the last minute, for the menu bar's burn rate.
     var last1MinCost = 0.0
+    /// Real spend per second right now: the last minute's average. A request is
+    /// only logged once it finishes, so while a long one is still running the
+    /// last minute is empty; then fall back to the 5-minute average.
+    var burnPerSecond: Double { last1MinCost > 0 ? last1MinCost / 60 : last5MinCost / 300 }
+    var last5MinCost = 0.0
     /// 7-day averages: tokens and real $ per second per lane (output,
     /// context, cached), and per-day output tokens and requests.
     var avgLaneTokens: [Double] = [0, 0, 0]
@@ -210,6 +215,7 @@ final class UsageStore: ObservableObject {
                                        costCached: e.costRead))
                 if now.timeIntervalSince(e.date) < 600 { s.last10MinCost += e.cost }
                 if now.timeIntervalSince(e.date) < 60 { s.last1MinCost += e.cost }
+                if now.timeIntervalSince(e.date) < 300 { s.last5MinCost += e.cost }
             }
             if now.timeIntervalSince(e.date) < 7 * 86400 {
                 let k = 1.0 / (7 * 86400)

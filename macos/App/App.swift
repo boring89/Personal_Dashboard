@@ -39,7 +39,7 @@ struct TokenTreasuryApp: App {
     private var burnRate: String {
         _ = fx.rate   // redraw when the currency or its rate changes
         let fresh = Date().timeIntervalSince(store.snap.updated) < 180
-        return Fmt.rate(fresh ? store.snap.last1MinCost / 60 : 0)
+        return Fmt.rate(fresh ? store.snap.burnPerSecond : 0)
     }
 
     var body: some Scene {
