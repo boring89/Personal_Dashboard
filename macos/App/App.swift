@@ -34,6 +34,14 @@ struct TokenTreasuryApp: App {
         store.snap.last10MinCost >= game.rushThreshold && Date().timeIntervalSince(store.snap.updated) < 180
     }
 
+    /// Real burn right now: API-equivalent dollars per second, averaged over the last 5 minutes.
+    private var burnRate: String {
+        let fresh = Date().timeIntervalSince(store.snap.updated) < 180
+        let r = fresh ? store.snap.last5MinCost / 300 : 0
+        if r <= 0 { return "$0/s" }
+        return String(format: r >= 1 ? "$%.2f/s" : r >= 0.1 ? "$%.3f/s" : "$%.4f/s", r)
+    }
+
     var body: some Scene {
         MenuBarExtra {
             TreasuryView()
@@ -41,7 +49,7 @@ struct TokenTreasuryApp: App {
                 .environmentObject(game)
         } label: {
             // Menu bar shows today's burn, and a flame during Rush Hour.
-            MenuBarLabel(text: store.loading ? "◆ …" : (rush ? "🔥 " : "◆ ") + Fmt.usd(store.snap.todayCost))
+            MenuBarLabel(text: store.loading ? "◆ …" : (rush ? "🔥 " : "◆ ") + Fmt.usd(store.snap.todayCost) + " · " + burnRate)
                 .onAppear { game.bind(to: store) }
         }
         .menuBarExtraStyle(.window)
@@ -60,10 +68,9 @@ struct TokenTreasuryApp: App {
 /// The menu bar title. Also opens the game at launch with `--open-game` (for testing).
 struct MenuBarLabel: View {
     let text: String
-    @ObservedObject private var rate = MenuRate.shared
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Text(rate.text.isEmpty ? text : text + " · " + rate.text)
+        Text(text)
             .monospacedDigit()
             .onAppear {
                 if CommandLine.arguments.contains("--open-game") { openWindow(id: "game") }

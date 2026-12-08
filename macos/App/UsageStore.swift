@@ -46,6 +46,8 @@ struct Snapshot {
     var feed: [FeedItem] = []
     /// Real cost of the last 10 minutes (Rush Hour).
     var last10MinCost = 0.0
+    /// Real spend in the last 5 minutes, for the menu bar's $/s.
+    var last5MinCost = 0.0
     /// 7-day averages: tokens and real $ per second per lane (output,
     /// context, cached), and per-day output tokens and requests.
     var avgLaneTokens: [Double] = [0, 0, 0]
@@ -143,6 +145,7 @@ final class UsageStore: ObservableObject {
                                        costOutput: e.costOutput, costContext: e.costInput + e.costWrite,
                                        costCached: e.costRead))
                 if now.timeIntervalSince(e.date) < 600 { s.last10MinCost += e.cost }
+                if now.timeIntervalSince(e.date) < 300 { s.last5MinCost += e.cost }
             }
             if now.timeIntervalSince(e.date) < 7 * 86400 {
                 let k = 1.0 / (7 * 86400)
