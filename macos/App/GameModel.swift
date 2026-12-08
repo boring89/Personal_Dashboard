@@ -667,6 +667,7 @@ final class GameModel: ObservableObject {
         if dt > 0 {
             income += (earned / dt - income) * min(1, dt / 20)
             incomeLong += (earned / dt - incomeLong) * min(1, dt / 3600)
+            MenuRate.shared.update(income)
         }
         if rushActive {
             s.rushSeconds += dt
@@ -782,6 +783,21 @@ struct UpgradeOffer: Identifiable {
     let name: String
     let detail: String
     let cost: Double
+}
+
+/// Game income for the menu bar. Kept apart from GameModel so the menu bar
+/// only redraws when the shown text changes, not on every game tick.
+final class MenuRate: ObservableObject {
+    static let shared = MenuRate()
+    @Published private(set) var text = ""
+    private var last = Date.distantPast
+    func update(_ perSecond: Double) {
+        let now = Date()
+        guard now.timeIntervalSince(last) >= 2 else { return }
+        last = now
+        let t = perSecond > 0 ? Fmt.big(perSecond) + "/s" : ""
+        if t != text { text = t }
+    }
 }
 
 extension Fmt {

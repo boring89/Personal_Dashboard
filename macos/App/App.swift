@@ -60,9 +60,10 @@ struct TokenTreasuryApp: App {
 /// The menu bar title. Also opens the game at launch with `--open-game` (for testing).
 struct MenuBarLabel: View {
     let text: String
+    @ObservedObject private var rate = MenuRate.shared
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Text(text)
+        Text(rate.text.isEmpty ? text : text + " · " + rate.text)
             .monospacedDigit()
             .onAppear {
                 if CommandLine.arguments.contains("--open-game") { openWindow(id: "game") }
