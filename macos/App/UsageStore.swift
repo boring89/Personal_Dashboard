@@ -112,7 +112,7 @@ final class UsageStore: ObservableObject {
 
     init() {
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
     }
@@ -132,6 +132,7 @@ final class UsageStore: ObservableObject {
 
     private var lastWidgetReload = Date.distantPast
     private var lastWidgetCost = -1.0
+    private var lastWidgetSave = Date.distantPast
 
     /// Write the numbers for the desktop widget and ask it to redraw. Widget
     /// reloads are rationed by macOS, so redraw at most every 5 minutes.
@@ -145,9 +146,14 @@ final class UsageStore: ObservableObject {
             recent: s.recent.map { WidgetData.Day(day: $0.day, cost: $0.cost) },
             planID: UserDefaults.standard.string(forKey: "plan") ?? "max5",
             currency: Currency.code, fxRate: Currency.rate)
-        try? data.save()
         let changed = abs(s.todayCost - lastWidgetCost) >= 0.01
-        if force || (changed && Date().timeIntervalSince(lastWidgetReload) >= 300) {
+        // The widget redraws rarely, so don't rewrite its file on every 10-second scan.
+        let reload = force || (changed && Date().timeIntervalSince(lastWidgetReload) >= 300)
+        if reload || Date().timeIntervalSince(lastWidgetSave) >= 60 {
+            try? data.save()
+            lastWidgetSave = Date()
+        }
+        if reload {
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetData.kind)
             lastWidgetReload = Date()
             lastWidgetCost = s.todayCost
@@ -157,6 +163,18 @@ final class UsageStore: ObservableObject {
     /// Daily totals already exported by scripts/export_usage.py. Used for days
     /// whose transcripts Claude Code has since pruned.
     nonisolated static func loadHistory() -> [String: Double] {
+        // The export only changes hourly; re-read it at most every 5 minutes.
+        historyLock.lock(); defer { historyLock.unlock() }
+        if Date().timeIntervalSince(historyRead) < 300 { return historyCache }
+        historyCache = readHistory()
+        historyRead = Date()
+        return historyCache
+    }
+    nonisolated(unsafe) private static var historyCache: [String: Double] = [:]
+    nonisolated(unsafe) private static var historyRead = Date.distantPast
+    private static let historyLock = NSLock()
+
+    nonisolated private static func readHistory() -> [String: Double] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let url = home.appendingPathComponent("Library/Application Support/claude-usage-dashboard/data/usage.json")
         guard let data = try? Data(contentsOf: url),
