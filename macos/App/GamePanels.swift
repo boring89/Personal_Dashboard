@@ -77,10 +77,9 @@ struct TankCard: View {
     private var valve: some View {
         HStack(spacing: 8) {
             Text("HOLD BACK").font(.system(size: 9, weight: .heavy)).foregroundStyle(Gold.secondary)
-            Picker("", selection: Binding(get: { game.s.reserve }, set: { game.setReserve($0) })) {
-                ForEach([0.0, 0.25, 0.5, 0.75, 0.9], id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 230)
+            Segmented(options: [0.0, 0.25, 0.5, 0.75, 0.9].map { ($0, "\(Int($0 * 100))%") },
+                      selection: game.s.reserve) { game.setReserve($0) }
+                .frame(width: 230)
             Text(game.tankTokens < game.reserveTokens
                  ? "Filling: half of what arrives is sold, half is kept"
                  : "Buildings sell everything above the line")

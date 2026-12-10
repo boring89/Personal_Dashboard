@@ -344,15 +344,8 @@ struct GameView: View {
             HStack {
                 Label2(text: "Your empire")
                 Spacer()
-                Picker("", selection: $game.buyQty) {
-                    Text("×1").tag(1)
-                    Text("×10").tag(10)
-                    Text("Max").tag(0)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .tint(Gold.deep)
-                .frame(width: 150)
+                Segmented(options: [(1, "×1"), (10, "×10"), (0, "Max")], selection: game.buyQty) { game.buyQty = $0 }
+                    .frame(width: 150)
             }
             ScrollView {
                 VStack(spacing: 6) {
@@ -655,5 +648,33 @@ struct TrophyRoom: View {
                     .padding(6)
             }
         }
+    }
+}
+
+
+/// A segmented control drawn in SwiftUI. The system segmented Picker leaks
+/// observation state every time its parent view updates, which here is
+/// several times a second for as long as the window is open.
+struct Segmented<T: Hashable>: View {
+    let options: [(T, String)]
+    let selection: T
+    let pick: (T) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.0) { o in
+                let on = o.0 == selection
+                Text(o.1)
+                    .font(.system(size: 11, weight: on ? .bold : .medium))
+                    .foregroundStyle(on ? Color(red: 0.1, green: 0.07, blue: 0.02) : Color.white.opacity(0.85))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? AnyShapeStyle(Gold.mid) : AnyShapeStyle(Color.clear)))
+                    .contentShape(Rectangle())
+                    .onTapGesture { pick(o.0) }
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
     }
 }

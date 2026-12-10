@@ -249,12 +249,10 @@ struct TreasuryView: View {
             HStack {
                 Label2(text: "Subscription heist")
                 Spacer()
-                Picker("", selection: $planID) {
-                    ForEach(Plan.all) { p in Text(p.name).tag(p.id) }
+                Segmented(options: Plan.all.map { ($0.id, $0.name) }, selection: planID) {
+                    planID = $0
+                    store.publishToWidget(force: true)
                 }
-                .pickerStyle(.segmented)
-                .onChange(of: planID) { store.publishToWidget(force: true) }
-                .labelsHidden()
                 .frame(width: 200)
             }
             HStack(alignment: .firstTextBaseline) {
