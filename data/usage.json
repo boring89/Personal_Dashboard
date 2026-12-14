@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-14T18:33:39+08:00",
+ "generated_at": "2026-12-14T19:33:45+08:00",
  "utc_offset": "+0800",
  "currency": "USD",
  "note": "Estimated at Claude API list prices from local Claude Code logs.",
@@ -659,29 +659,29 @@
    }
   },
   {
-   "input": 6340,
-   "output": 3159664,
-   "cache_write": 11983748,
-   "cache_read": 484130113,
-   "requests": 3063,
-   "cost": 239.4976,
-   "cost_input": 0.0268,
-   "cost_output": 67.313,
-   "cost_cache_write": 75.3408,
-   "cost_cache_read": 96.817,
+   "input": 6528,
+   "output": 3313027,
+   "cache_write": 12850513,
+   "cache_read": 501248539,
+   "requests": 3146,
+   "cost": 257.9145,
+   "cost_input": 0.0282,
+   "cost_output": 73.2699,
+   "cost_cache_write": 84.3757,
+   "cost_cache_read": 100.2407,
    "date": "2026-12-14",
    "by_model": {
     "claude-fable-5-2": {
-     "input": 364,
-     "output": 217261,
-     "cache_write": 932913,
-     "cache_read": 38250278,
-     "requests": 159,
-     "cost": 31.27,
-     "cost_input": 0.0029,
-     "cost_output": 8.6904,
-     "cost_cache_write": 14.9266,
-     "cost_cache_read": 7.6501
+     "input": 532,
+     "output": 361743,
+     "cache_write": 1435584,
+     "cache_read": 54604005,
+     "requests": 236,
+     "cost": 47.1123,
+     "cost_input": 0.0043,
+     "cost_output": 14.4697,
+     "cost_cache_write": 21.7175,
+     "cost_cache_read": 10.9208
     },
     "claude-haiku-5-5": {
      "input": 12,
@@ -696,16 +696,16 @@
      "cost_cache_read": 0.0005
     },
     "claude-opus-5-5": {
-     "input": 5964,
-     "output": 2930841,
-     "cache_write": 10986600,
-     "cache_read": 445832183,
-     "requests": 2899,
-     "cost": 208.2133,
+     "input": 5984,
+     "output": 2939722,
+     "cache_write": 11350694,
+     "cache_read": 446596882,
+     "requests": 2905,
+     "cost": 210.7879,
      "cost_input": 0.0239,
-     "cost_output": 58.6168,
-     "cost_cache_write": 60.4062,
-     "cost_cache_read": 89.1664
+     "cost_output": 58.7944,
+     "cost_cache_write": 62.6501,
+     "cost_cache_read": 89.3194
     }
    }
   }
@@ -1120,8 +1120,8 @@
    6.0486,
    24.7473,
    42.7336,
-   12.4325,
-   0.0,
+   23.2175,
+   7.6318,
    0.0,
    0.0,
    0.0,
