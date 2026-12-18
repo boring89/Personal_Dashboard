@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-18T23:43:06+08:00",
+ "generated_at": "2026-12-19T00:43:12+08:00",
  "utc_offset": "+0800",
  "currency": "USD",
  "note": "Estimated at Claude API list prices from local Claude Code logs.",
@@ -815,29 +815,56 @@
    }
   },
   {
-   "input": 836,
-   "output": 257660,
-   "cache_write": 1037190,
-   "cache_read": 79067133,
-   "requests": 380,
-   "cost": 28.5433,
-   "cost_input": 0.0033,
-   "cost_output": 5.1532,
-   "cost_cache_write": 7.5733,
-   "cost_cache_read": 15.8134,
+   "input": 924,
+   "output": 287028,
+   "cache_write": 1100949,
+   "cache_read": 88671868,
+   "requests": 422,
+   "cost": 31.562,
+   "cost_input": 0.0037,
+   "cost_output": 5.7406,
+   "cost_cache_write": 8.0834,
+   "cost_cache_read": 17.7344,
    "date": "2026-12-18",
    "by_model": {
     "claude-opus-5-5": {
-     "input": 836,
-     "output": 257660,
-     "cache_write": 1037190,
-     "cache_read": 79067133,
-     "requests": 380,
-     "cost": 28.5433,
-     "cost_input": 0.0033,
-     "cost_output": 5.1532,
-     "cost_cache_write": 7.5733,
-     "cost_cache_read": 15.8134
+     "input": 924,
+     "output": 287028,
+     "cache_write": 1100949,
+     "cache_read": 88671868,
+     "requests": 422,
+     "cost": 31.562,
+     "cost_input": 0.0037,
+     "cost_output": 5.7406,
+     "cost_cache_write": 8.0834,
+     "cost_cache_read": 17.7344
+    }
+   }
+  },
+  {
+   "input": 92,
+   "output": 24116,
+   "cache_write": 39872,
+   "cache_read": 12278241,
+   "requests": 44,
+   "cost": 3.2573,
+   "cost_input": 0.0004,
+   "cost_output": 0.4823,
+   "cost_cache_write": 0.319,
+   "cost_cache_read": 2.4556,
+   "date": "2026-12-19",
+   "by_model": {
+    "claude-opus-5-5": {
+     "input": 92,
+     "output": 24116,
+     "cache_write": 39872,
+     "cache_read": 12278241,
+     "requests": 44,
+     "cost": 3.2573,
+     "cost_input": 0.0004,
+     "cost_output": 0.4823,
+     "cost_cache_write": 0.319,
+     "cost_cache_read": 2.4556
     }
    }
   }
@@ -1361,7 +1388,33 @@
    1.0863,
    0.5738,
    0.2292,
-   0.239
+   3.2578
+  ],
+  "2026-12-19": [
+   3.2573,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0
   ]
  }
 }
