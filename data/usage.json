@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-24T15:55:06+08:00",
+ "generated_at": "2026-12-24T16:55:12+08:00",
  "utc_offset": "+0800",
  "currency": "USD",
  "note": "Estimated at Claude API list prices from local Claude Code logs.",
@@ -1001,29 +1001,29 @@
    }
   },
   {
-   "input": 1640,
-   "output": 827293,
-   "cache_write": 2862941,
-   "cache_read": 128233713,
-   "requests": 772,
-   "cost": 58.122,
+   "input": 1648,
+   "output": 828628,
+   "cache_write": 2869593,
+   "cache_read": 129041390,
+   "requests": 775,
+   "cost": 58.3635,
    "cost_input": 0.0066,
-   "cost_output": 16.5459,
-   "cost_cache_write": 15.9229,
-   "cost_cache_read": 25.6467,
+   "cost_output": 16.5726,
+   "cost_cache_write": 15.9761,
+   "cost_cache_read": 25.8083,
    "date": "2026-12-24",
    "by_model": {
     "claude-opus-5-5": {
-     "input": 1640,
-     "output": 827293,
-     "cache_write": 2862941,
-     "cache_read": 128233713,
-     "requests": 772,
-     "cost": 58.122,
+     "input": 1648,
+     "output": 828628,
+     "cache_write": 2869593,
+     "cache_read": 129041390,
+     "requests": 775,
+     "cost": 58.3635,
      "cost_input": 0.0066,
-     "cost_output": 16.5459,
-     "cost_cache_write": 15.9229,
-     "cost_cache_read": 25.6467
+     "cost_output": 16.5726,
+     "cost_cache_write": 15.9761,
+     "cost_cache_read": 25.8083
     }
    }
   }
@@ -1696,7 +1696,7 @@
    40.9536,
    2.2814,
    0.9672,
-   0.0,
+   0.2415,
    0.0,
    0.0,
    0.0,
