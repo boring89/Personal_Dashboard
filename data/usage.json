@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-28T20:05:11+08:00",
+ "generated_at": "2026-12-28T21:05:22+08:00",
  "utc_offset": "+0800",
  "currency": "USD",
  "note": "Estimated at Claude API list prices from local Claude Code logs.",
@@ -1133,41 +1133,41 @@
    }
   },
   {
-   "input": 858,
-   "output": 630436,
-   "cache_write": 3746602,
-   "cache_read": 74210788,
-   "requests": 386,
-   "cost": 71.0602,
-   "cost_input": 0.004,
-   "cost_output": 15.5395,
-   "cost_cache_write": 26.2468,
-   "cost_cache_read": 29.2699,
+   "input": 880,
+   "output": 634595,
+   "cache_write": 3836336,
+   "cache_read": 76027170,
+   "requests": 395,
+   "cost": 72.4392,
+   "cost_input": 0.0041,
+   "cost_output": 15.6281,
+   "cost_cache_write": 27.1265,
+   "cost_cache_read": 29.6806,
    "date": "2026-12-28",
    "by_model": {
     "claude-opus-5-5": {
-     "input": 296,
-     "output": 44277,
-     "cache_write": 457244,
-     "cache_read": 26118256,
-     "requests": 116,
-     "cost": 9.7683,
+     "input": 312,
+     "output": 47359,
+     "cache_write": 466067,
+     "cache_read": 27776690,
+     "requests": 122,
+     "cost": 10.2323,
      "cost_input": 0.0012,
-     "cost_output": 0.8855,
-     "cost_cache_write": 3.658,
-     "cost_cache_read": 5.2237
+     "cost_output": 0.9472,
+     "cost_cache_write": 3.7285,
+     "cost_cache_read": 5.5553
     },
     "claude-opus-5-6": {
-     "input": 562,
-     "output": 586159,
-     "cache_write": 3289358,
-     "cache_read": 48092532,
-     "requests": 270,
-     "cost": 61.2919,
+     "input": 568,
+     "output": 587236,
+     "cache_write": 3370269,
+     "cache_read": 48250480,
+     "requests": 273,
+     "cost": 62.2069,
      "cost_input": 0.0028,
-     "cost_output": 14.654,
-     "cost_cache_write": 22.5888,
-     "cost_cache_read": 24.0463
+     "cost_output": 14.6809,
+     "cost_cache_write": 23.3979,
+     "cost_cache_read": 24.1252
     }
    }
   }
@@ -1948,7 +1948,7 @@
    0.291,
    0.3085,
    0.25,
-   0.0,
+   1.379,
    0.0,
    0.0,
    0.0
